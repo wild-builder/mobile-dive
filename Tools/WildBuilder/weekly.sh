@@ -69,8 +69,14 @@ fi
 pr_url() {
     gh pr list --repo "$repo" --base wild --head "$branch" --state all --json url --jq '.[0].url // empty'
 }
+queue_review() {
+    [[ "$url" =~ ^https://github\.com/wild-builder/mobile-dive/pull/([1-9][0-9]*)$ ]] ||
+        die 'Unexpected pull request URL.'
+    printf 'pr=%s\nhead=%s\nbranch=%s\n' "${BASH_REMATCH[1]}" "$head" "$branch" >>"$GITHUB_OUTPUT"
+}
 url=$(pr_url)
 if [[ -n $url ]]; then
+    queue_review
     note "Already reviewed or pending review: $url"
     exit 0
 fi
@@ -94,4 +100,5 @@ if ! url=$(gh pr create --repo "$repo" --base wild --head "$branch" \
     url=$(pr_url)
     [[ -n $url ]] || die "PR creation failed. Check permissions and rerun. Preserved https://github.com/$repo/compare/wild...$branch"
 fi
+queue_review
 note "Review PR: $url"
