@@ -1,4 +1,6 @@
 """Local inspection only. Never log device IDs, profile bytes or signing identities."""
+# Modified by Wild Builder to check the locally configured distribution identity.
+import os
 import json,plistlib,subprocess,sys
 from pathlib import Path
 archive=Path(sys.argv[1])
@@ -74,7 +76,7 @@ def verify(b,identifier):
     role={root:"voice and control" if live else "visible target",route:"local route",widget:"Control Center"}
     return dict(product=b.name,build=i['CFBundleVersion'],version=i['CFBundleShortVersionString'],
         developerProfile=bool(profile['Entitlements'].get('get-task-allow')),signature="valid",role=role[b])
-bundle='io.github.pallavag.skydive.live'
+bundle=os.environ.get('WB_BUNDLE_ID','io.github.pallavag.skydive.live')
 data=[verify(root,bundle),verify(route,bundle+'.route'),verify(widget,bundle+'.Controls')]
 assert all(p['build']==data[0]['build'] and p['version']==data[0]['version'] for p in data)
 live=int(data[0]['build'])>=3
