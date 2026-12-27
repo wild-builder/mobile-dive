@@ -1,4 +1,3 @@
-// Modified by Wild Builder for Korean input and its regression tests.
 import Foundation
 
 /// Only the foreground PID crosses the native session boundary.
@@ -43,33 +42,6 @@ struct ControlNames:Decodable, Sendable {
         // A button around a button is one thing. The inner one is meant.
         guard let inner=same.min(by:{$0.wide*$0.tall<$1.wide*$1.tall}),same.count==1 || same.allSatisfy({$0.holds(inner)}) else {return nil}
         return inner
-    }
-}
-
-/// Only Skydive's literal text commands can take this path. Validate the
-/// entire line before the keyboard policy can split it into key batches.
-struct KoreanLine {
-    let text:String
-    init?(_ input:Gesture) {
-        guard case .text(let raw)=input,raw.utf8.count<=4096 else {return nil}
-        let line=raw.precomposedStringWithCanonicalMapping
-        guard line.utf8.count<=4096,!LaunchName.reserved(line),
-              line.unicodeScalars.contains(where:{(0xAC00...0xD7A3).contains($0.value)}) else {return nil}
-        for scalar in line.unicodeScalars {
-            switch scalar.properties.generalCategory {
-            case .control,.format,.lineSeparator,.paragraphSeparator,.privateUse,.unassigned:return nil
-            default:break
-            }
-            switch scalar.value {
-            case 0x1100...0x11FF,0x3130...0x318F,0xA960...0xA97F,0xD7B0...0xD7FF,0xFFA0...0xFFDC:return nil
-            default:break
-            }
-        }
-        text=line
-    }
-    static func steps(for input:Gesture)->[Gesture]? {
-        if let line=KoreanLine(input) {return [.text(line.text)]}
-        return FlightPolicy.steps(for:input)
     }
 }
 
