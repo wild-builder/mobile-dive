@@ -1,0 +1,55 @@
+name: Mobile Dive upstream
+on:
+  schedule:
+    - cron: '7 9 * * 1'
+      timezone: Asia/Seoul
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: mobile-dive-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'wild-builder/mobile-dive' && github.ref == 'refs/heads/wild'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      upstream: ${{ steps.preview.outputs.upstream }}
+      publish: ${{ steps.preview.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exercise sync and PR paths with isolated repositories
+        run: |
+          bash Tests/WildBuilder/sync_test.sh
+          bash Tests/WildBuilder/weekly_test.sh
+      - name: Check upstream and preview conflicts
+        id: preview
+        run: |
+          git remote add upstream https://github.com/PallavAg/mobile-dive.git
+          bash Tools/WildBuilder/weekly.sh --check
+
+  update:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Advance main and open a review against wild
+        env:
+          GH_TOKEN: ${{ secrets.WB_PR_TOKEN || github.token }}
+          REVIEWED_SHA: ${{ needs.check.outputs.upstream }}
+        run: |
+          git remote add upstream https://github.com/PallavAg/mobile-dive.git
+          bash Tools/WildBuilder/weekly.sh --publish "$REVIEWED_SHA"

@@ -21,6 +21,7 @@
 ## 개발
 
 - [Wild Builder 빌드 및 원본 업데이트 절차](../Tools/WildBuilder/README.md)
+- [매주 월요일 오전 9시 7분(한국 시간) 원본 점검과 동기화 기록](https://github.com/wild-builder/mobile-dive/actions/workflows/weekly-upstream.yml)
 - [원본 문서](../README.md)와 [개발 환경 준비](../Docs/Development.md)
 - [원본과의 차이](https://github.com/wild-builder/mobile-dive/compare/main...wild)
 

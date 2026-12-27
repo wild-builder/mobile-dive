@@ -5,7 +5,7 @@
 | 이름 | 역할 | 반영 방법 |
 | --- | --- | --- |
 | `upstream/main` | PallavAg 원본의 최신 커밋 | 읽기 전용으로 사용 |
-| `origin/main` | Wild Builder의 원본 사본 | 원본 커밋으로만 fast-forward |
+| `origin/main` | Wild Builder의 원본 사본 | 주간 점검을 통과한 원본 커밋으로만 fast-forward |
 | `origin/wild` | 한국어 기능이 있는 기본 브랜치 | 테스트를 마친 변경만 반영 |
 | `origin/release/1.0` | 1.0 계열에서 마지막으로 검증한 소스 | 배포를 결정한 시점에 태그와 함께 갱신 |
 | `feature/작업명`, `fix/작업명` | 기능과 수정 작업 | `wild`에서 분기해 같은 저장소의 `wild`로 PR |
@@ -44,9 +44,21 @@ git push -u origin HEAD
 gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --show-current)" --fill
 ```
 
-### 원본 확인과 병합
+### GitHub Actions 주간 점검
 
-매주 한 번, 새 버전을 만들기 전에 한 번 더 확인합니다. 보안·페어링·통화 오류 수정은 우선 검토합니다. 정기 점검에서 자동 갱신하는 범위는 `origin/main`까지입니다. 예약 실행은 관리자의 로컬 환경에서 관리합니다. 새 클론에는 일정이 복사되지 않습니다.
+매주 월요일 오전 9시 7분(한국 시간)에 [Mobile Dive upstream](https://github.com/wild-builder/mobile-dive/actions/workflows/weekly-upstream.yml)이 GitHub 호스팅 Ubuntu에서 실행됩니다. [워크플로](../../.github/workflows/weekly-upstream.yml)는 기본 브랜치 `wild`에서만 동작합니다. 릴리즈 전에는 Actions에서 **Run workflow**를 선택해 `wild`로 한 번 더 실행할 수 있습니다.
+
+1. 읽기 전용 작업에서 임시 저장소의 동기화 시험을 실행하고, 원본과 사본의 이력 및 `wild` 병합 가능 여부를 검사합니다. 최신 상태면 여기서 종료합니다.
+2. 반영할 변경이 있으면 새 작업에서 양쪽 커밋을 재확인하고 `main`만 원본으로 전진시킵니다. 충돌, 이력 분기, 검토 중 커밋 변경, 원본의 워크플로 변경은 자동 처리를 중단합니다. 로그를 확인하고 아래 수동 절차로 검토합니다.
+3. `wild`에 반영이 필요하면 `sync/upstream-날짜-커밋`에 두 이력을 보존한 병합 커밋을 올리고 이 포크의 `wild`로 PR을 엽니다. 기존 PR이 있으면 재사용하며 닫힌 PR도 다시 열지 않습니다. PR 생성만 실패하면 브랜치는 남습니다. 권한을 확인하고 같은 원본 커밋으로 재실행하면 재시도합니다.
+
+쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 워크플로는 원본 코드를 실행하지 않으며, PR 승인·자동 병합·릴리즈·기기 배포를 하지 않습니다. PR에서 아래 항목을 직접 검증하세요.
+
+GitHub 부하에 따라 실행이 늦어질 수 있습니다. 공개 저장소가 60일 동안 비활성 상태이면 예약이 중지될 수 있으므로 [Actions](https://github.com/wild-builder/mobile-dive/actions)에서 활성화 상태와 실행 기록을 확인합니다.
+
+### 수동으로 원본 확인과 병합
+
+이미 해당 커밋의 자동 PR이 있으면 그 브랜치에서 이어서 검토합니다. 보안·페어링·통화 오류 수정은 우선 검토합니다.
 
 ```sh
 git switch wild
@@ -98,6 +110,7 @@ git config --local wildbuilder.bundleid com.example.my-mobile-dive
 make test
 python3 -B Tests/WildBuilder/prepare_test.py
 bash Tests/WildBuilder/sync_test.sh
+bash Tests/WildBuilder/weekly_test.sh
 bash Tests/WildBuilder/release_test.sh
 FLIGHT_FETCH_LOCKED=1 python3 Tools/WildBuilder/prepare.py
 open build/TestFlight/src/MobileDive.xcodeproj
