@@ -7,11 +7,14 @@
 | `upstream/main` | PallavAg 원본의 최신 커밋 | 읽기 전용으로 사용 |
 | `origin/main` | Wild Builder의 원본 사본 | 원본 커밋으로만 fast-forward |
 | `origin/wild` | 한국어 기능이 있는 기본 브랜치 | 테스트를 마친 변경만 반영 |
+| `origin/release/1.0` | 1.0 계열에서 마지막으로 검증한 소스 | 배포를 결정한 시점에 태그와 함께 갱신 |
 | `feature/작업명`, `fix/작업명` | 기능과 수정 작업 | `wild`에서 분기해 같은 저장소의 `wild`로 PR |
 | `sync/upstream-날짜-커밋` | 원본 동기화 검토 | `wild`에서 분기해 원본을 병합하고 검증 |
 | `wb-1.0-b65` 등 | 검증한 소스 기준점 | 배포 단위의 고정 태그. 기존 태그는 이동하지 않음 |
 
 원본 병합 PR에는 **Create a merge commit**을 사용합니다. 원본 커밋이 `wild`의 조상으로 남아야 다음 동기화 때 이미 반영한 변경을 식별할 수 있습니다. 기능 PR은 독립적으로 squash할 수 있습니다. 장기간 유지하는 `wild`에는 rebase나 강제 푸시를 사용하지 않습니다.
+
+GitHub 규칙으로 `main`, `wild`, `release/*`의 삭제와 강제 푸시를 막습니다. `wild` 변경은 PR을 거치며 혼자서도 병합할 수 있습니다. `wb-*` 태그는 이동하거나 삭제할 수 없습니다.
 
 ### 처음 설정
 
@@ -28,9 +31,22 @@ git config --local rerere.enabled true
 git config --local rerere.autoupdate false
 ```
 
+### 기능 개발
+
+기능 하나마다 최신 `wild`에서 작업 브랜치를 만듭니다. 예를 들어 한글 입력을 개선할 때는 `feature/korean-input`에서 작업하고, 같은 저장소의 `wild`를 대상으로 PR을 만듭니다. 이미 원격에 있는 브랜치는 `git switch --track origin/feature/korean-input`으로 이어서 작업합니다. 원본 업데이트는 별도 PR로 검토합니다.
+
+```sh
+git switch wild
+git pull --ff-only origin wild
+git switch -c feature/my-change
+# 코드를 수정하고 아래 검사를 마친 뒤 변경한 파일만 커밋합니다.
+git push -u origin HEAD
+gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --show-current)" --fill
+```
+
 ### 원본 확인과 병합
 
-업데이트가 잦을 때는 매주 한 번, 새 버전을 만들기 전에 한 번 더 확인합니다. 보안·페어링·통화 오류 수정은 우선 검토합니다. 이 포크에는 예약 실행이나 무인 병합을 설정하지 않았습니다.
+매주 한 번, 새 버전을 만들기 전에 한 번 더 확인합니다. 보안·페어링·통화 오류 수정은 우선 검토합니다. 정기 점검에서 자동 갱신하는 범위는 `origin/main`까지입니다. 예약 실행은 관리자의 로컬 환경에서 관리합니다. 새 클론에는 일정이 복사되지 않습니다.
 
 ```sh
 git switch wild
@@ -40,16 +56,20 @@ bash Tools/WildBuilder/sync.sh --check
 
 `--check`는 원격 추적 참조를 갱신하고 메인 사본의 지연, 미반영 커밋, 예상 충돌 경로를 보여 줍니다. 작업 파일과 서버 브랜치를 변경하지 않습니다. Git 2.38 이상을 사용합니다. 충돌 예상 시 종료 코드는 1입니다. 사본이 원본과 갈라졌다면 강제로 덮어쓰지 말고 이력부터 확인합니다.
 
-업데이트를 반영할 때는 검사 결과에 표시된 **해당 원본 커밋**을 확인하고, 안내된 `git push origin <커밋>:refs/heads/main`으로 사본만 갱신합니다. 이어서 다음 명령을 실행합니다.
+검사 결과의 **Upstream 뒤에 나온 전체 커밋 SHA**와 변경 내역을 검토합니다. 아래 예시의 값을 그 SHA로 바꾸세요. 사본이 이미 최신이면 `--mirror`는 아무것도 푸시하지 않습니다. GitHub Actions 워크플로 변경이 있으면 자동 갱신이 중단되므로 권한과 동작을 직접 검토합니다.
 
 ```sh
-bash Tools/WildBuilder/sync.sh --prepare
+reviewed='검토한 원본 커밋의 전체 SHA'
+bash Tools/WildBuilder/sync.sh --mirror "$reviewed"
+bash Tools/WildBuilder/sync.sh --prepare "$reviewed"
 git status
 git diff --cached --stat
 git diff --cached --check
 ```
 
-`--prepare`는 깨끗하고 최신인 로컬 `wild`에서 별도 동기화 브랜치를 만듭니다. 병합 커밋과 푸시는 자동으로 하지 않습니다. 충돌이 있으면 양쪽 의도를 검토하고 수정한 파일만 `git add`합니다. 중단하려면 병합이 진행 중일 때 `git merge --abort` 후 `git switch wild`를 실행합니다. 같은 이름의 동기화 브랜치가 이미 있다면 그 브랜치에서 이어서 작업합니다.
+`--prepare`는 검토한 커밋이 원본 및 사본과 모두 일치할 때 깨끗하고 최신인 로컬 `wild`에서 별도 동기화 브랜치를 만듭니다. 새 커밋이 올라왔으면 검토부터 다시 시작합니다. 기존에 같은 원본 커밋을 다루는 브랜치가 있으면 해당 브랜치에서 작업을 이어 갑니다.
+
+병합 커밋과 푸시는 자동으로 하지 않습니다. 충돌이 있으면 양쪽 의도를 검토하고 수정한 파일만 `git add`합니다. 중단하려면 병합이 진행 중일 때 `git merge --abort` 후 `git switch wild`를 실행합니다.
 
 다음 항목을 검토한 후 아래의 검사를 실행합니다.
 
@@ -78,6 +98,7 @@ git config --local wildbuilder.bundleid com.example.my-mobile-dive
 make test
 python3 -B Tests/WildBuilder/prepare_test.py
 bash Tests/WildBuilder/sync_test.sh
+bash Tests/WildBuilder/release_test.sh
 FLIGHT_FETCH_LOCKED=1 python3 Tools/WildBuilder/prepare.py
 open build/TestFlight/src/MobileDive.xcodeproj
 ```
@@ -90,4 +111,23 @@ open build/TestFlight/src/MobileDive.xcodeproj
 WB_BUNDLE_ID="$(git config --local --get wildbuilder.bundleid)" python3 Tests/Flight/archive.py /path/to/MobileDive.xcarchive
 ```
 
-빌드 번호를 올릴 때 [BUILD](BUILD)를 변경하고, 검증한 `wild` 커밋에 새 태그를 붙입니다. 공개 저장소에는 개인 설정, 인증서, 기기 식별자, 캡처, 생성 폴더와 서명된 앱을 커밋하지 않습니다.
+### 1.0 계열 릴리즈
+
+[빌드 65](https://github.com/wild-builder/mobile-dive/tree/wb-1.0-b65)는 실기기 기준점입니다. `wild`에 원본 업데이트나 새 기능을 병합해도 `release/1.0`과 기존 태그는 유지됩니다. 현재 릴리즈와 태그가 일치하는지 다음 명령으로 확인합니다.
+
+```sh
+bash Tools/WildBuilder/release.sh --check
+```
+
+다음 빌드는 [BUILD](BUILD)를 올려 PR로 병합하고, 배포할 `wild` 커밋에서 다시 빌드하여 검증합니다. 이때 빌드 번호를 환경 변수로 덮어쓰지 않습니다. **배포 기준점을 갱신하기로 결정했을 때만** 해당 커밋의 전체 SHA를 지정합니다.
+
+```sh
+verified='검증한 wild 커밋의 전체 SHA'
+bash Tools/WildBuilder/release.sh --promote "$verified"
+bash Tools/WildBuilder/release.sh --check
+git fetch origin --tags
+```
+
+도구가 `release/1.0`과 새 태그를 한 번에 푸시합니다. 둘 중 하나라도 실패하면 둘 다 갱신되지 않습니다. 기존 태그를 재사용하거나 빌드 번호를 내릴 수 없습니다. 1.0 이외의 버전은 별도 릴리즈 계열을 준비한 후 전환합니다.
+
+[GitHub Releases](https://github.com/wild-builder/mobile-dive/releases)에서 해당 태그를 선택해 변경점과 실제 검증 범위를 초안으로 작성합니다. 릴리즈 공개와 TestFlight 업로드는 별도 작업입니다. 공개 저장소에는 개인 설정, 인증서, 기기 식별자, 캡처, 생성 폴더와 서명된 앱을 올리지 않습니다.

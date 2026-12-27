@@ -1,15 +1,15 @@
 #!/bin/bash
-# Fetch and preview by default. Nothing in this script pushes, resets, or
-# updates the user's wild branch. Run from a checkout of the fork.
+# Only --mirror can push, and only the reviewed upstream tip to origin/main.
 set -euo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
 cd "$(dirname "$0")/../.."
 die() { printf '%s\n' "$*" >&2; exit 2; }
 mode="${1:---check}"
 case "$mode" in
-    --check|--prepare) ;;
-    *) die "Usage: bash Tools/WildBuilder/sync.sh [--check|--prepare]" ;;
+    --check) [[ $# -le 1 ]] || die "Expected --check alone." ;;
+    --mirror|--prepare) [[ $# == 2 ]] || die "$mode needs the full upstream SHA from --check." ;;
+    *) die "Usage: bash Tools/WildBuilder/sync.sh [--check|--mirror SHA|--prepare SHA]" ;;
 esac
-[[ $# -le 1 ]] || die "Expected just one mode."
 git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main refs/heads/wild:refs/remotes/origin/wild
 git fetch --no-tags upstream refs/heads/main:refs/remotes/upstream/main
 source_tip=$(git rev-parse refs/remotes/upstream/main)
@@ -18,10 +18,26 @@ base=$(git rev-parse refs/remotes/origin/wild)
 git merge-base --is-ancestor "$mirror" "$source_tip" ||
     die "Fork main has diverged from upstream/main. Inspect it manually; do not force-push."
 printf 'Upstream %s | mirror behind %s | updates missing from wild %s\n' \
-    "$(git rev-parse --short "$source_tip")" \
+    "$source_tip" \
     "$(git rev-list --count "$mirror..$source_tip")" "$(git rev-list --count "$base..$source_tip")"
+if [[ "$mode" != --check && "$2" != "$source_tip" ]]; then
+    die "Upstream tip differs from the reviewed SHA. Run --check again."
+fi
+if [[ "$mode" == --mirror ]]; then
+    if [[ "$mirror" == "$source_tip" ]]; then
+        echo "Mirror already current."
+        exit 0
+    fi
+    git diff --quiet "$mirror" "$source_tip" -- .github/workflows ||
+        die "Workflow changes require manual review before updating main."
+    [[ $(git remote get-url --push --all origin) == "$(git remote get-url origin)" ]] ||
+        die 'Expected a single origin push URL matching the reviewed remote.'
+    git push --no-follow-tags origin "$source_tip:refs/heads/main"
+    exit 0
+fi
 if [[ "$mirror" != "$source_tip" ]]; then
-    printf 'Fast-forward the clean mirror after review: git push origin %s:refs/heads/main\n' "$source_tip"
+    [[ "$mode" != --prepare ]] || die "Update the mirror to the reviewed SHA first."
+    printf 'After review: bash Tools/WildBuilder/sync.sh --mirror %s\n' "$source_tip"
 fi
 if git merge-base --is-ancestor "$source_tip" "$base"; then
     echo 'No upstream commits to integrate.'
@@ -41,7 +57,12 @@ fi
 [[ $(git branch --show-current) == wild && $(git rev-parse HEAD) == "$base" ]] ||
     die "Start on wild at origin/wild. Inspect local commits or fast-forward first."
 [[ -z $(git status --porcelain) ]] || die "Commit or set aside local changes first."
-branch="sync/upstream-$(date +%Y%m%d)-$(git rev-parse --short=10 "$source_tip")"
+short=$(git rev-parse --short=10 "$source_tip")
+pattern="refs/heads/sync/upstream-*-$short"
+existing=$(git for-each-ref --format='%(refname:short)' "$pattern")
+remote=$(git ls-remote --heads origin "$pattern")
+[[ -z "$existing$remote" ]] || die "Check the existing sync branch for this commit: $existing $remote"
+branch="sync/upstream-$(date +%Y%m%d)-$short"
 git switch --no-track -c "$branch" "$base"
 if ! git merge --no-ff --no-commit "$source_tip"; then
     echo 'Resolve conflicts on the sync branch, or use git merge --abort and switch back to wild.' >&2
