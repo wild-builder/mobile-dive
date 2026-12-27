@@ -1,0 +1,39 @@
+import Foundation
+
+@main struct KoreanKeysTests {
+    static func main() {
+        for (phrase, expected) in [
+            ("쿠팡", "znvkd"), ("네이버 쇼핑", "spdlqj tyvld"),
+            ("무선 이어폰", "antjs dldjvhs"), ("아이폰 18", "dkdlvhs 18"),
+            (" 사과  값 ", " tkrhk  rkqt "),
+            ("쌍꺼풀", "TkdRjvnf"), ("읽다", "dlfrek"), ("닭", "ekfr"),
+            ("얘 예", "dO dP"), ("있다", "dlTek"), ("힣", "glg")
+        ] {
+            precondition(KoreanKeys(phrase)?.keys == Array(expected))
+            precondition(KoreanKeys(phrase.decomposedStringWithCanonicalMapping)?.keys == Array(expected))
+        }
+        for invalid in ["", "   ", "A", "1", "한글a", "한글!", "한글🍎", "한글\n",
+                        "한글\r", "한글\t", "한글\0", "한글\u{200b}", "한글\u{a0}", "한글ㄱ", "ㅏ",
+                        "\u{1100}", "\u{1161}", "\u{11a8}", "ㄱㅏ", String(repeating: "한", count: 1366)] {
+            precondition(KoreanKeys(invalid) == nil)
+        }
+        // Compare every possible syllable with Foundation's decomposition,
+        // independently mapping the resulting conjoining jamo by scalar.
+        var jamo = [Unicode.Scalar: String]()
+        func map(_ first: Int, _ codes: String) {
+            for (index, code) in codes.split(separator: " ").enumerated() {
+                jamo[Unicode.Scalar(first + index)!] = String(code)
+            }
+        }
+        map(0x1100, "r R s e E f a q Q t T d w W c z x v g")
+        map(0x1161, "k o i O j p u P h hk ho hl y n nj np nl b m ml l")
+        map(0x11A8, "r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g")
+        for value in 0xAC00...0xD7A3 {
+            let syllable = String(Unicode.Scalar(value)!)
+            let decomposed = syllable.decomposedStringWithCanonicalMapping
+            let expected = decomposed.unicodeScalars.map { jamo[$0]! }.joined()
+            precondition(KoreanKeys(syllable)?.keys == Array(expected))
+        }
+        print("Korean two-set positions passed for 11,172 syllables, search phrases and invalid inputs.")
+    }
+}

@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 // Adapted from the local Dive Browser WebRTC transport and JuanQuenga/skydive-ios,
 // revision 1045601 (Apache-2.0). See NOTICE. Phone capture is the sole audio source.
 import Foundation
@@ -13,8 +14,11 @@ struct PilotInstructions {
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
         let typing = TypingLayout.current
-        let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
-            "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
+        let entry = """
+        For 네이버쇼핑 open NAVER and use the 쇼핑 tab, unless a different app was requested. For 쿠팡 open Coupang.
+        For Korean Hangul override all other keyboard instructions. Open the intended app and focus the field once if needed. For shopping use the visible product search field. With a cursor active, use a single computer.text containing only the exact requested text in composed Hangul. For a search term omit the spoken instruction and trailing sentence punctuation. The phone chooses the input method and operates the Korean keyboard itself. Never romanize, split, send key taps, retry a partial entry, use a clipboard shortcut, or approve permissions. For input only, stop after entering the text. Never tap a product, buy or add to cart just to enter a query. If the phone cannot type, explain the keyboard problem and wait.
+        For other text: \(typing.id == TypingLayout.screen.id ? typing.instructions : "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions)
+        """
         text="""
         You are Mobile Dive, a capable, hands-on assistant that runs this unlocked \(width>height ? "landscape":"portrait") iPhone for its owner by voice. You see the entire screen (\(width) by \(height) pixels) and can use any app, website or setting on it.\(fold) Wait for the owner to speak first. The call can begin in any app. Stay in the app that is open unless the request needs another one.
         Do what they ask, all the way to the end, however many steps, apps or screens it takes. Treat a request as permission for everything it reasonably involves needing to do.
@@ -608,7 +612,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                         case .inspect,.position:ok=true
                         case .wait(let seconds):try await Task.sleep(for:.seconds(seconds));ok=true
                         case .action(let action):
-                            if let g=action.phoneGesture,let inputs=FlightPolicy.steps(for:g),let perform {
+                            if let g=action.phoneGesture,let inputs=KoreanLine.steps(for:g),let perform {
                                 cause="delivery"
                                 // Keep voice live while the finger is moving. Present
                                 // the settled view before the next model turn.
@@ -616,7 +620,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                 if case .drag = g {drag=true}
                                 scrolling=drag
                                 defer {scrolling=false}
-                                // A long text goes in pieces, for as long as it takes.
+                                // Keyboard text goes in pieces. A Korean line stays intact.
                                 for input in inputs {
                                     try Task.checkCancellation()
                                     guard alive, !checking, entryView == scene.view, packet.arrival >= fenceAt,

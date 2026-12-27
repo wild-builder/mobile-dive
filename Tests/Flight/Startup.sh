@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by Wild Builder for Korean input and its regression tests.
 set -euo pipefail
 # Exercise the production startup logic up to the picker using only local doubles.
 # This never presents system UI or accesses a network, phone, pairing or account.
@@ -179,6 +180,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     var retiredReads=[String:Int](),recoveryCount=0
     var ticket=UUID(), tunnel:RecoveryTunnel?, driver:FlightDriver?
     var ticks=0, taps=0, events=0, switches=0, frames=0, rejected=0, latencies=[Int](), activeSeconds=0
+    var inputCounts=[String:Int]()
     var launched=0.0, started=0.0, arriving=0.0,tapped=0.0,lastContext=0.0, lastAudit=0.0, revision=0, pid=0
     var watchdog:Task<Void,Never>?, call:Task<Void,Never>?
     var now:Double {ProcessInfo.processInfo.systemUptime}

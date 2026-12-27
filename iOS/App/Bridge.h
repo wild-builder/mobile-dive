@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 #include "Pair.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,6 +16,7 @@ void rr_string_free(char *);
 #include "SoloAudio.h"
 char *rr_device_swipe(RRDevice *,double,double,double,double,uint32_t);
 char *rr_device_type(RRDevice *,const char *);
+char *rr_device_paste(RRDevice *,const char *);
 char *rr_device_type_layout(RRDevice *,const uint16_t *,size_t);
 char *rr_device_button(RRDevice *,const char *);
 char *rr_device_activate(RRDevice *,const char *);

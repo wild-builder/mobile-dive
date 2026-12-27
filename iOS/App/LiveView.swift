@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 import AVFAudio
 import SwiftUI
 import UIKit
@@ -409,6 +410,11 @@ struct LiveView: View {
         } else if micDenied {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
+            #if DEBUG
+            if model.draftTest {
+                Text("카카오톡 시험 · 터치 및 전송 차단").font(.footnote.bold())
+            }
+            #endif
             HStack(spacing: 10) {
                 primary(interrupted ? "Try again" : model.brain.own ? "Start talking" : "Start Skydive", id: "start", perform: model.start)
                 if !interrupted { SpeakButton() }

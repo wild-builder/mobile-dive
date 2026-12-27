@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 #if !targetEnvironment(simulator)
 #error("Never build the isolated Flight doubles on a device")
 #endif
@@ -120,6 +121,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
 }
 
 @MainActor final class FlightLive: ObservableObject {
+    let draftTest=false
     let account = OfflineAccount()
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle

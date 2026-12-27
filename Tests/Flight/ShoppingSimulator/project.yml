@@ -1,0 +1,40 @@
+name: Grid65
+options:
+  deploymentTarget:
+    iOS: '27.0'
+settings:
+  base:
+    SUPPORTED_PLATFORMS: iphonesimulator
+    TARGETED_DEVICE_FAMILY: '1'
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: '5.0'
+    SWIFT_STRICT_CONCURRENCY: minimal
+targets:
+  GridApp:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.probe65.search.app
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  Checks:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Checks]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.probe65.search.tests
+        TEST_TARGET_NAME: GridApp
+    dependencies:
+      - target: GridApp
+schemes:
+  Grid65:
+    build:
+      targets:
+        GridApp: all
+        Checks: [test]
+    test:
+      targets:
+        - Checks

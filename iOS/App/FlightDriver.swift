@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 import CoreGraphics
 import Foundation
 
@@ -204,6 +205,13 @@ final class FlightDriver:@unchecked Sendable {
         }
     }
     enum Delivery {case sent, changed, uncertain}
+    /// One pasteboard write and Command-V. Never retry an ambiguous result.
+    func paste(_ line:KoreanLine,before:TimeInterval)async->Delivery {
+        await serial { [self] in
+            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
+            return TapReceipt.consume(rr_device_paste(d,line.text)){rr_string_free($0)} == .accepted ? .sent:.uncertain
+        }
+    }
     // The only gesture allowed from inside Flight, before the live command
     // channel is armed. The caller has just verified sharing and owner focus.
     /// `stranger` is a stale answer iOS gave while this app was active.

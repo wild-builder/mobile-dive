@@ -1,3 +1,4 @@
+// Modified by Wild Builder for Korean input and its regression tests.
 import SwiftUI
 import UIKit
 import Combine
@@ -90,6 +91,12 @@ import AVFAudio
     private var healedAt=0.0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
+    private var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
+    private var inputCounts=[String:Int]()
+    #if DEBUG
+    // Only for an explicitly launched, supervised draft test. No taps or keys.
+    let draftTest=ProcessInfo.processInfo.arguments.contains("-checkKakaoPaste")
+    #endif
     private var latencies=[Int]()
     private var now:TimeInterval {ProcessInfo.processInfo.systemUptime}
     private var app:UIApplication {UIApplication.shared}
@@ -234,7 +241,8 @@ import AVFAudio
         knownPhase=code
         let times=latencies.sorted()
         let readFailures=retiredReads.merging(driver?.readFailures ?? [:],uniquingKeysWith:+)
-        let report:[String:Any]=["lookups":readFailures,"reconnections":recoveryCount,"commands":session?.counters ?? [:],"phase":code,"events":events,"taps":taps,"navigation":switches,
+        let commands=(session?.counters ?? [:]).merging(inputCounts,uniquingKeysWith:+)
+        let report:[String:Any]=["lookups":readFailures,"reconnections":recoveryCount,"commands":commands,"phase":code,"events":events,"taps":taps,"navigation":switches,
             "frames":frames,"mic":session?.voice.deliveredFrames ?? 0,"dropped":session?.voice.droppedFrames ?? 0,
             "rejected":rejected,"seconds":activeSeconds,"views":Int(revision),
             "medianTapMS":times.isEmpty ? 0:times[times.count/2],"updated":Int(Date().timeIntervalSince1970)]
@@ -279,6 +287,7 @@ import AVFAudio
         phase = .waking;status="Starting the local connection…";todo=[];airplane=nil;fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
+        inputCounts.removeAll()
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
         launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
         audit("opening")
@@ -725,6 +734,9 @@ import AVFAudio
         service.onHangup={ [weak self] in if self?.ticket==id {self?.finish(nil,code:"hangup")} }
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
+            #if DEBUG
+            if self.draftTest {return false}
+            #endif
             self.ask=request
             self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
@@ -975,38 +987,159 @@ import AVFAudio
         return false
     }
 
+    /// The session owns the whole sequence. Model gestures cannot interleave.
+    /// Never send Return or fall back to a second method on an ambiguous tap.
+    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32) async throws ->FlightDriver.Delivery {
+        guard let driver,let capture,let service=session else {return .changed}
+        let stopAt=now+min(25,4+Double(keys.keys.count)*0.48)
+        func current()->Bool {
+            ready(id) && revision==view && pid==frontPID && service.alive && now<stopAt
+        }
+        func keyboard(wait:Double,requireKorean:Bool,digits:Bool=false) async throws ->KoreanGrid? {
+            let until=now+wait
+            repeat {
+                try check(id)
+                guard current() else {return nil}
+                if let frame=capture.latestFrame,let grid=KoreanGrid.detect(frame,allowDigits:digits),
+                   digits ? grid.digits : (!requireKorean || grid.korean) {return grid}
+                try await Task.sleep(for:.milliseconds(65))
+            } while now<until
+            return nil
+        }
+        func tap(_ point:CGPoint,on grid:KoreanGrid) async throws ->Bool {
+            try check(id)
+            guard current(),let front=await driver.current(),front.valid,front.pid==frontPID,current() else {return false}
+            try check(id)
+            // The foreground lookup may have waited for another request.
+            // A collapsed keyboard or changed input mode invalidates this tap.
+            guard let latest=capture.latestFrame,
+                  let visible=KoreanGrid.detect(latest,allowDigits:grid.digits),
+                  visible.digits==grid.digits,visible.korean==grid.korean,
+                  abs(visible.top-grid.top)<0.011,abs(visible.pitch-grid.pitch)<0.006
+                  else {return false}
+            let result=await driver.issue(.tap(point.x,point.y),app:nil,before:min(stopAt,now+0.65))
+            guard result == .sent,current() else {return false}
+            inputCounts["keyboard-taps",default:0]+=1
+            try await Task.sleep(for:.milliseconds(78))
+            return true
+        }
+        guard var grid=try await keyboard(wait:0.85,requireKorean:false) else {
+            inputCounts["no-grid",default:0]+=1
+            return .changed
+        }
+        if !grid.korean {
+            guard let globe=grid.globe,try await tap(globe,on:grid),
+                  let next=try await keyboard(wait:1.1,requireKorean:true) else {
+                inputCounts["no-korean",default:0]+=1
+                return .changed
+            }
+            grid=next
+        }
+        let points=grid.sequence(for:keys)
+        guard !points.isEmpty else {return .changed}
+        for stroke in points {
+            guard let visible=try await keyboard(wait:0.55,requireKorean:true,digits:stroke.digits),grid.matches(visible),
+                  try await tap(stroke.point,on:visible) else {
+                inputCounts["keyboard-stopped",default:0]+=1
+                return .uncertain
+            }
+            if stroke.changesLayer {try await Task.sleep(for:.milliseconds(145))}
+        }
+        return .sent
+    }
+
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id else {return false}
+        let line=brain == .skydive ? KoreanLine(command):nil
         // An app too busy to say it is in front holds up the taps. Leaving it is
         // safe wherever the phone is, and often the only way on.
         func open()->Bool {command.navigation ? mediaReady(id):ready(id)}
-        guard open(),!pending,FlightPolicy.supports(command),let driver,let capture,
+        guard open(),!pending,line != nil || FlightPolicy.supports(command),let driver,let capture,
               let frame=capture.latestFrame,let service=session,service.alive else {
             return refuse("ready \(open()), busy \(pending), allowed \(FlightPolicy.supports(command)), controls \(driver != nil), picture \(capture?.latestFrame != nil), call \(session?.alive == true)")
         }
         pending=true
         defer {if self.ticket==id {pending=false}}
-        let origin=now,view=revision
+        let origin=now,view=revision,frontPID=pid
         guard ScreenFrame.hasContrast(frame) else {return refuse("the screen is blank or hidden")}
         let requested:String?
         if case let .open(name)=command {
-            requested=await driver.resolve(name)
+            var found=await driver.resolve(name)
+            if found==nil,brain == .skydive,let alias=KoreanEntry.alias(name) {
+                for label in alias.labels {
+                    if let id=await driver.resolve(label),id==alias.bundle {found=id;break}
+                }
+            }
+            requested=found
             try check(id)
             guard requested != nil else {return refuse("no app has that name")}
         } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
+        #if DEBUG
+        if draftTest {
+            let target="com.iwilab.KakaoTalk"
+            guard brain == .skydive,lastKoreanLine?.ticket != id else {return refuse("draft check complete")}
+            if case .open=command {
+                guard switches==0,requested==target else {return refuse("only open the draft app once")}
+            } else {
+                guard switches==1,line != nil,let label=await driver.name(of:frontPID),
+                      await driver.resolve(label)==target else {return refuse("only one paste in the draft app")}
+            }
+        }
+        #endif
         if command.types,now<tapped+0.2 {
             // A web page takes a moment to focus the field that was tapped.
             // Sent at once, the first letter was lost.
             try await Task.sleep(for:.seconds(tapped+0.2-now))
         }
+        var entry:KoreanEntry?
+        if let line {
+            if let last=lastKoreanLine,last.ticket==id,last.view==view,last.digest==line.text.hashValue,now-last.at<20 {
+                return refuse("repeated Korean line")
+            }
+            var destination:String?
+            if let label=await driver.name(of:frontPID) {destination=await driver.resolve(label)}
+            guard let route=KoreanEntry.choose(line.text,in:destination) else {
+                inputCounts["unsupported-line",default:0]+=1
+                return refuse("unsupported Korean keyboard input")
+            }
+            #if DEBUG
+            if draftTest,destination != "com.iwilab.KakaoTalk" {return refuse("draft target lost")}
+            #endif
+            entry=route
+            guard let front=await driver.current(),front.valid,front.pid==frontPID,pid==frontPID else {
+                return refuse("Korean input destination changed")
+            }
+        }
         try check(id)
         // The monitor follows the foreground app beside this. A switch it saw
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
-        let deadline=origin+(command.navigation ? 4.5:1.55)
+        let deadline=origin+(command.navigation ? 4.5:line != nil ? 4:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
-        let sent=await driver.issue(command,app:requested,before:deadline)
+        let sent:FlightDriver.Delivery
+        if let line,let entry {
+            lastKoreanLine=(id,view,line.text.hashValue,now)
+            switch entry {
+            case .clipboard:
+                inputCounts["paste-attempt",default:0]+=1
+                sent=await driver.paste(line,before:deadline)
+                if sent == .sent {
+                    inputCounts["paste",default:0]+=1
+                    inputCounts["paste-chars",default:0]+=line.text.count
+                    inputCounts["paste-bytes",default:0]+=line.text.utf8.count
+                }
+            case .keyboard(let keys):
+                inputCounts["keyboard-attempt",default:0]+=1
+                sent=try await typeKorean(keys,id:id,view:view,frontPID:frontPID)
+                if sent == .sent {
+                    inputCounts["keyboard",default:0]+=1
+                    inputCounts["keyboard-chars",default:0]+=line.text.count
+                }
+            }
+        } else {
+            sent=await driver.issue(command,app:requested,before:deadline)
+        }
         try check(id)
         guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
