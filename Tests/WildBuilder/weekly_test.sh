@@ -109,8 +109,11 @@ job fail --publish "$old"
 check true
 job ok --publish "$tip"
 verify_branch
+grep -qx 'pr=1' "$GITHUB_OUTPUT"
+grep -qx "head=$(remote_git rev-parse "$(tail -1 "$temp/attempts")")" "$GITHUB_OUTPUT"
 before=$(remote_git show-ref)
 job ok --publish "$tip"
+grep -qx 'pr=1' "$GITHUB_OUTPUT"
 [[ $(remote_git show-ref) == "$before" && $(wc -l <"$temp/attempts") -eq 1 ]]
 
 echo third >added

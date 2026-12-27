@@ -52,7 +52,14 @@ gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --
 2. 반영할 변경이 있으면 새 작업에서 양쪽 커밋을 재확인하고 `main`만 원본으로 전진시킵니다. 충돌, 이력 분기, 검토 중 커밋 변경, 원본의 워크플로 변경은 자동 처리를 중단합니다. 로그를 확인하고 아래 수동 절차로 검토합니다.
 3. `wild`에 반영이 필요하면 `sync/upstream-날짜-커밋`에 두 이력을 보존한 병합 커밋을 올리고 이 포크의 `wild`로 PR을 엽니다. 기존 PR이 있으면 재사용하며 닫힌 PR도 다시 열지 않습니다. PR 생성만 실패하면 브랜치는 남습니다. 권한을 확인하고 같은 원본 커밋으로 재실행하면 재시도합니다.
 
-쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 워크플로는 원본 코드를 실행하지 않으며, PR 승인·자동 병합·릴리즈·기기 배포를 하지 않습니다. PR에서 아래 항목을 직접 검증하세요.
+쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 주간 작업은 PR을 승인하거나 병합하지 않으며 릴리즈와 기기 배포는 별도입니다.
+
+### 한글 입력 검토와 알림
+
+- **Codex**는 저장소의 자동 코드 리뷰 설정과 [검토 지침](../../AGENTS.md)을 사용합니다. 중요한 문제가 발견되면 PR 리뷰에서 확인합니다. 리뷰가 없다는 사실만으로 입력 동작이 안전하다고 판단하지 않습니다.
+- **GitHub Actions**는 동기화 PR의 병합 후보와 첫 번째 부모를 비교해 한글 입력 관련 변경과 병합 권고를 한국어 댓글로 남깁니다. 규칙 기반 분석은 Codex 응답과 독립적으로 동작하며 OpenAI API 키를 쓰지 않습니다.
+- `korean` 작업은 읽기 전용 Ubuntu 러너에서 후보의 한글 입력 소스 세 파일만 별도로 추출합니다. 네트워크를 차단하고 권한을 낮춘 환경에서 기존 검사를 사용해 11,172자 두벌식 변환, 완성형 한 줄, 길이 한도, 앱별 입력 경로를 시험합니다. 실제 터치, 음성 인식, 붙여넣기와 카카오톡 미전송은 실기기 확인이 필요합니다.
+- `notify` 작업은 후보 코드를 실행하지 않습니다. PR의 대상·커밋과 병합 결과를 대조하고 검사 실패도 보고합니다. 같은 커밋의 Codex 리뷰 상태를 최대 2분 기다립니다. 지적 사항이 있거나 상태를 확인할 수 없으면 병합 보류를 권고합니다. 댓글은 작성 시점의 결과입니다. 늦게 끝난 리뷰는 PR에서 확인합니다. 같은 커밋으로 재실행하면 새 댓글을 추가하지 않고 기존 보고서를 갱신합니다. GitHub Mobile의 직접 멘션 알림과 iOS 알림을 허용해야 푸시가 표시됩니다.
 
 GitHub 부하에 따라 실행이 늦어질 수 있습니다. 공개 저장소가 60일 동안 비활성 상태이면 예약이 중지될 수 있으므로 [Actions](https://github.com/wild-builder/mobile-dive/actions)에서 활성화 상태와 실행 기록을 확인합니다.
 
@@ -111,6 +118,9 @@ make test
 python3 -B Tests/WildBuilder/prepare_test.py
 bash Tests/WildBuilder/sync_test.sh
 bash Tests/WildBuilder/weekly_test.sh
+python3 -B Tests/WildBuilder/impact_test.py
+python3 -B Tests/WildBuilder/notify_test.py
+bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
 bash Tests/WildBuilder/release_test.sh
 FLIGHT_FETCH_LOCKED=1 python3 Tools/WildBuilder/prepare.py
 open build/TestFlight/src/MobileDive.xcodeproj

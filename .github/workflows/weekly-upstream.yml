@@ -28,6 +28,8 @@ jobs:
         run: |
           bash Tests/WildBuilder/sync_test.sh
           bash Tests/WildBuilder/weekly_test.sh
+          python3 -B Tests/WildBuilder/impact_test.py
+          python3 -B Tests/WildBuilder/notify_test.py
       - name: Check upstream and preview conflicts
         id: preview
         run: |
@@ -36,6 +38,10 @@ jobs:
 
   update:
     needs: check
+    outputs:
+      pr: ${{ steps.sync.outputs.pr }}
+      head: ${{ steps.sync.outputs.head }}
+      branch: ${{ steps.sync.outputs.branch }}
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,9 +53,51 @@ jobs:
         with:
           fetch-depth: 0
       - name: Advance main and open a review against wild
+        id: sync
         env:
           GH_TOKEN: ${{ secrets.WB_PR_TOKEN || github.token }}
           REVIEWED_SHA: ${{ needs.check.outputs.upstream }}
         run: |
           git remote add upstream https://github.com/PallavAg/mobile-dive.git
           bash Tools/WildBuilder/weekly.sh --publish "$REVIEWED_SHA"
+
+  korean:
+    needs: update
+    if: needs.update.outputs.pr != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the candidate's Korean mapping and routing in isolation
+        env:
+          CANDIDATE: ${{ needs.update.outputs.head }}
+        run: bash Tests/WildBuilder/input_check.sh "$CANDIDATE"
+
+  notify:
+    needs: [check, update, korean]
+    if: >-
+      !cancelled() && needs.update.result == 'success' && needs.update.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Report on the verified sync PR even if the checks failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.update.outputs.pr }}
+          SYNC_BRANCH: ${{ needs.update.outputs.branch }}
+          CANDIDATE: ${{ needs.update.outputs.head }}
+          UPSTREAM: ${{ needs.check.outputs.upstream }}
+          RESULT: ${{ needs.korean.result }}
+        run: python3 -B Tools/WildBuilder/notify.py "$PR_NUMBER" "$CANDIDATE" "$UPSTREAM" "$RESULT"
