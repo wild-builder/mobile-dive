@@ -38,7 +38,7 @@ class Notice(unittest.TestCase):
             return "tree"
         env = dict(GITHUB_REPOSITORY=notify.REPO, GITHUB_REF="refs/heads/wild",
                    GITHUB_SHA=self.base, SYNC_BRANCH=self.branch)
-        with patch.dict(os.environ, env), patch.object(notify, "api", self.api), \
+        with patch.dict(os.environ, env), patch.object(notify.time, "sleep"), patch.object(notify, "api", self.api), \
                 patch.object(notify, "git", git), patch.object(notify, "render", lambda b, h, t: t):
             notify.review("15", self.head, self.upstream, result)
 
@@ -63,6 +63,23 @@ class Notice(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_review()
         self.assertFalse(self.comments)
+
+    def test_codex_state_requires_verified_bot_and_commit(self):
+        for finding, sha, actor, hold in [
+                (False, self.head, "chatgpt-codex-connector[bot]", False),
+                (True, self.head, "chatgpt-codex-connector[bot]", True),
+                (False, self.base, "chatgpt-codex-connector[bot]", True),
+                (False, self.head, "other", True)]:
+            state = {"code_review": {"commit_sha": sha, "status": "completed", "has_any_findings": finding}}
+            self.comments = [{"user": {"login": actor}, "id": 123,
+                              "body": "<!-- codex-review-state:v1 " + json.dumps(state) + " -->"}]
+            self.run_review()
+            self.assertEqual("병합 보류" in self.comments[-1]["body"], hold)
+
+    def test_missing_codex_falls_back_to_report(self):
+        self.run_review()
+        self.assertIn("병합 보류", self.comments[0]["body"])
+        self.assertIn("아직 확인", self.comments[0]["body"])
 
     def test_report_failure_and_stale_base(self):
         self.pr["base"]["sha"] = "4" * 40
