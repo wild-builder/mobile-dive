@@ -2,6 +2,8 @@
 
 [원본 Mobile Dive](https://github.com/PallavAg/mobile-dive)에 한국어 입력 기능을 추가한 독립 포크입니다. 개발 기준은 [`wild` 브랜치](https://github.com/wild-builder/mobile-dive/tree/wild)이고, [`main`](https://github.com/wild-builder/mobile-dive/tree/main)은 원본 업데이트를 보관합니다.
 
+**실기기 기준 버전**은 [1.0 빌드 65](https://github.com/wild-builder/mobile-dive/tree/wb-1.0-b65)입니다. 이후 1.0 계열에서 검증을 마친 버전은 [`release/1.0`](https://github.com/wild-builder/mobile-dive/tree/release/1.0)에서 확인할 수 있습니다. 각 빌드의 소스는 `wb-1.0-b번호` 태그로 보관합니다.
+
 ## 한국어 입력
 
 일반 Skydive 통화에서 한국어 문장을 요청하면 입력할 앱을 확인합니다. 별도 받아쓰기 시작어나 종료어가 필요하지 않습니다.
