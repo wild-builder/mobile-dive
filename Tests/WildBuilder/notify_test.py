@@ -26,9 +26,13 @@ class Notice(unittest.TestCase):
         if path == "issues/15/comments?per_page=100":
             self.assertIn("--paginate", args)
             return [[], self.comments]
+        if path == "issues/comments/1":
+            self.assertIn("PATCH", args)
+            self.comments[-1]["body"] = json.loads(data)["body"]
+            return {"id": 1}
         self.assertEqual(path, "issues/15/comments")
         self.assertIn("POST", args)
-        self.comments.append({"user": {"login": notify.BOT}, "body": json.loads(data)["body"]})
+        self.comments.append({"id": 1, "user": {"login": notify.BOT}, "body": json.loads(data)["body"]})
         return {"id": 1}
 
     def run_review(self, result="success"):
@@ -80,6 +84,29 @@ class Notice(unittest.TestCase):
         self.run_review()
         self.assertIn("병합 보류", self.comments[0]["body"])
         self.assertIn("아직 확인", self.comments[0]["body"])
+
+    def codex(self, identifier, finding):
+        state = {"code_review": {"commit_sha": self.head, "status": "completed", "has_any_findings": finding}}
+        return {"user": {"login": "chatgpt-codex-connector[bot]"}, "id": identifier,
+                "body": "<!-- codex-review-state:v1 " + json.dumps(state) + " -->"}
+
+    def test_newer_findings_and_unresolved_issues_override_clean_review(self):
+        for values in [(False, True), (True, False)]:
+            self.comments = [self.codex(i, value) for i, value in enumerate(values, start=40)]
+            self.run_review()
+            self.assertIn("지적 사항", self.comments[-1]["body"])
+            self.assertIn("병합 보류", self.comments[-1]["body"])
+
+    def test_rerun_edits_instead_of_duplicating(self):
+        self.comments = [self.codex(40, False)]
+        self.run_review()
+        self.assertNotIn("병합 보류", self.comments[-1]["body"])
+        for result, text in [("failure", "failed"), ("skipped", "unavailable")]:
+            self.run_review(result)
+            self.assertEqual(len(self.comments), 2)
+            self.assertIn(text, self.comments[-1]["body"])
+            self.assertIn("병합 보류", self.comments[-1]["body"])
+            self.assertEqual(self.comments[-1]["body"].count("@boom109"), 1)
 
     def test_report_failure_and_stale_base(self):
         self.pr["base"]["sha"] = "4" * 40
