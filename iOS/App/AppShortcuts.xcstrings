@@ -1,0 +1,31 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Start ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Start ${applicationName}",
+              "Start a call with ${applicationName}",
+              "Talk to ${applicationName}"
+            ]
+          }
+        },
+        "ko" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName} 시작해 줘",
+              "${applicationName} 통화 시작해 줘",
+              "${applicationName}로 통화해 줘"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

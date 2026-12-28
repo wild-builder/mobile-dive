@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive.
 import Foundation
 #if os(iOS)
 import UIKit
@@ -62,7 +63,8 @@ enum SessionStep: Equatable { case failed, success, review }
             do { try await Task.sleep(for: retryDelay) } catch { return }
             guard let self, !Task.isCancelled else {return}
             self.reportedOutage = true
-            self.issue("Controls are still offline. Check your connection or stop sharing.")
+            // A control outage does not stop screen or microphone sharing.
+            self.issue(String(localized: "Controls are offline. Screen and voice sharing continue. Check your connection or end the call."))
         }
     }
     func issue(_ text: String) {
@@ -104,13 +106,15 @@ extension SessionNotices {
             case .answer(let value):
                 key = "answer"
                 let question = value.hasSuffix("?") || value.hasSuffix("？")
-                content.title = question ? "\(Brain.chosen.name) asks" : Brain.chosen.name
+                let brain = Brain.chosen
+                let source = brain.own ? SoriBrand.name : brain.name
+                content.title = question ? SoriBrand.text("\(source) 질문", "\(source) asks") : source
                 content.body = value
                 content.categoryIdentifier = NoticeDesk.reply
                 if question { desk.asked() }
             case .issue(let message):
                 key = "issue"
-                content.title = "Mobile Dive"
+                content.title = SoriBrand.name
                 content.body = message
             }
             content.threadIdentifier = "mobile-dive-live"
@@ -135,13 +139,13 @@ extension SessionNotices {
     override init() {
         super.init()
         center.delegate = self
-        let answer = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [.authenticationRequired],
-            textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
+        let answer = UNTextInputNotificationAction(identifier: "reply", title: SoriBrand.text("답장", "Reply"), options: [.authenticationRequired],
+            textInputButtonTitle: SoriBrand.text("답장 보내기", "Send"), textInputPlaceholder: SoriBrand.text("AI에게 답장", "Your answer"))
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.reply, actions: [answer], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.consent, actions: [
-                UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired]),
-                UNNotificationAction(identifier: "deny", title: "Don’t Allow", options: [.destructive]),
+                UNNotificationAction(identifier: "allow", title: String(localized: "Allow"), options: [.authenticationRequired]),
+                UNNotificationAction(identifier: "deny", title: String(localized: "Don’t Allow"), options: [.destructive]),
             ], intentIdentifiers: []),
         ])
     }
@@ -153,7 +157,7 @@ extension SessionNotices {
     func show(_ ask: OwnerAsk) async -> Bool {
         guard await visible() else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Allow this step?"
+        content.title = SoriBrand.text("이 작업을 허용할까요?", "Allow this step?")
         content.body = ask.text
         content.categoryIdentifier = Self.consent
         content.threadIdentifier = "mobile-dive-live"

@@ -115,7 +115,7 @@ targets:
   DiveControls:
     type: app-extension
     platform: iOS
-    sources: [Controls, App/CallControl.swift, App/CallStage.swift]
+    sources: [Controls, App/CallControl.swift, App/CallStage.swift, App/SoriBrand.swift, App/SoriTheme.swift, App/Localizable.xcstrings]
     info:
       path: ControlsInfo.plist
       properties:

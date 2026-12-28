@@ -65,7 +65,7 @@ struct SoriCallPresentation {
                     // Returning to the app pauses remote input. Never claim the
                     // service is listening merely because a call is connected.
                     title = t("통화가 연결됐어요", "Call connected")
-                    body = t("다른 앱으로 이동해 말씀하세요. 여기서는 글로 답할 수 있어요.", "Switch to another app to speak. You can reply here by text.")
+                    body = t("다른 앱에서 말씀하세요.\n여기서는 글로 답할 수 있어요.", "Switch to another app to speak. You can reply here by text.")
                 }
             case .stopping:
                 state = .ending

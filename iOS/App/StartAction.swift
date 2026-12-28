@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive.
 import AppIntents
 import Observation
 
@@ -30,9 +31,9 @@ struct DiveShortcuts: AppShortcutsProvider {
             intent: StartSkydive(),
             phrases: ["Start \(.applicationName)", "Start a call with \(.applicationName)", "Talk to \(.applicationName)"],
             shortTitle: "Start a Call",
-            systemImageName: "mic.fill")
+            systemImageName: "waveform")
     }
-    static let shortcutTileColor: ShortcutTileColor = .navy
+    static let shortcutTileColor: ShortcutTileColor = .teal
 }
 
 /// Carries a press to the home screen, which may still be opening.
