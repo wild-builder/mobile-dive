@@ -226,8 +226,8 @@ import UIKit
         self.expired = expired
         Self.current = self
         waiting = true
-        let request = BGContinuedProcessingTaskRequest(identifier: Self.identifier, title: "Pair with Mobile Dive",
-            subtitle: "Settings › Privacy & Security › Developer Mode")
+        let request = BGContinuedProcessingTaskRequest(identifier: Self.identifier, title: SoriBrand.text("소리다이브와 연결", "Pair with SoriDive"),
+            subtitle: SoriBrand.text("설정 › 개인정보 보호 및 보안 › 개발자 모드", "Settings › Privacy & Security › Developer Mode"))
         request.strategy = .fail
         // If iOS declines, the short background allowance still applies and its
         // own expiration ends the attempt.
@@ -264,7 +264,7 @@ import UIKit
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
             return
         }
-        if paired { task.updateTitle("Paired", subtitle: "Return to Mobile Dive") }
+        if paired { task.updateTitle(SoriBrand.text("연결 완료", "Paired"), subtitle: SoriBrand.text("소리다이브로 돌아가세요", "Return to SoriDive")) }
         task.progress.completedUnitCount = task.progress.totalUnitCount
         task.setTaskCompleted(success: paired)
         self.task = nil
@@ -307,7 +307,7 @@ private final class PairHost: @unchecked Sendable {
         }
         // iOS 27 Settings handles the owner's authorization for this same-
         // device mode. Do not request a PIN or a re-advertising identity.
-        if let e = pairable_host_prepare("Mobile Dive", nil, true, &host, &service, &bytes, &count, nil) {
+        if let e = pairable_host_prepare(SoriBrand.name, nil, true, &host, &service, &bytes, &count, nil) {
             idevice_error_free(e)
             throw FlightFault.pairSetup
         }

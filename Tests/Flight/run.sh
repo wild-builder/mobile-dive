@@ -34,7 +34,8 @@ cp iOS/App/{App,Brain,OnPhonePage,RouterSetup,RouterModels,YourAIPage,AdvancedPa
 cp iOS/App/{CallControl.swift,CallStage.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
-cp -R iOS/App/Assets.xcassets "$d/App/"
+cp -R iOS/App/Assets.xcassets iOS/App/AppIcon.icon "$d/App/"
+cp iOS/App/SoriBrand.swift "$d/App/"
 python3 - "$d" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1])
@@ -66,7 +67,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.divelab.uitest.flight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Light
+        INFOPLIST_KEY_CFBundleDisplayName: SoriDive
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
   Checks:
     type: bundle.ui-testing
@@ -122,13 +123,14 @@ else
         xcrun simctl bootstatus "$1" >"boot-$1.log"
         xcrun simctl status_bar "$1" override --time '9:41' --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 >status.log 2>&1 || true
+        xcrun simctl ui "$1" appearance "${FLIGHT_SIM_STYLE:-light}"
         if [[ -n "${FLIGHT_SIM_TEXT:-}" ]]; then
             xcrun simctl ui "$1" content_size "$FLIGHT_SIM_TEXT"
         fi
     }
     boots=()
     for ((n = 0; n < count; n++)); do
-        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" com.apple.CoreSimulator.SimRuntime.iOS-27-2)")
+        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "${FLIGHT_SIM_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")")
         startFlightSim "${sims[$n]}" &
         boots+=($!)
     done
@@ -162,7 +164,7 @@ if [[ "$mode" == preview ]]; then
             open-*) args=(--test-paired --test-signed-in --test-open "${state#open-}") ;;
             *) args+=(--test-paired --test-signed-in) ;;
         esac
-        xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
+        xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight -AppleLanguages "(${FLIGHT_LANGUAGE:-en})" -AppleLocale "${FLIGHT_LOCALE:-en_US}" "${args[@]}" >>launch.log
         sleep "${FLIGHT_PREVIEW_PAUSE:-2}"
         xcrun simctl io "$sim" screenshot "$d/screenshots/$state.png" > /dev/null
         test -s "$d/screenshots/$state.png"

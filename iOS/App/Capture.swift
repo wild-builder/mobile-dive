@@ -375,7 +375,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             }
             guard let self, stage == .permission else { return }
             guard granted else {
-                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mobile Dive"
+                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? SoriBrand.name
                 end("Allow Microphone in Settings → Apps → \(name).")
                 return
             }
