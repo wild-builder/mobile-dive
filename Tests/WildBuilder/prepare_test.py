@@ -87,6 +87,17 @@ echo generated >> generate.log""")
         self.assertEqual(self.staged.read_text(),
                          TEMPLATE.replace("upstream", "upstream.route").replace('"45"', '"65"'))
 
+    def test_optional_shortcut_is_never_reused(self):
+        asset = self.staged.parent / "App/SoriDiveCellular.dat"
+        source = self.root / "sample.shortcut"
+        source.write_bytes(b"invalid")
+        self.launch("--cellular-shortcut", str(source), ok=False)
+        source.write_bytes(b"AEA1" + bytes(400))
+        self.launch("--cellular-shortcut", str(source))
+        self.assertEqual(asset.read_bytes(), source.read_bytes())
+        self.launch("--staged")
+        self.assertFalse(asset.exists())
+
     def test_upstream_layout_drift(self):
         for old, new in ((".route", ".tunnel"), ("DiveControls:", "NewName:"),
                          ("targets:", "targets:\n  Extra:\n    type: application"),

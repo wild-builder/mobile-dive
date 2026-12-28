@@ -210,6 +210,7 @@ struct ConnectionPage: View {
     let go: (SettingsStep) -> Void
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
+    @AppStorage(CellularShortcut.preferenceKey) private var automaticCellular = true
     var body: some View {
         ChoicePage(title: "Connection") {
             FlightSection(footer: paired ? "Checks use a local VPN, which may disconnect yours." : nil) {
@@ -218,6 +219,16 @@ struct ConnectionPage: View {
                     step("Test one tap", "hand.tap", id: "test", .test)
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
+            }
+            FlightSection(footer: LocalizedStringKey(SoriBrand.text(
+                "‘소리다이브 외출 통화’ 단축어를 한 번 추가하세요. ‘통화 시작’을 누르면 단축어 앱이 잠시 열릴 수 있어요. 필요할 때만 셀룰러 데이터를 껐다 켜요. 실행을 중단했다면 데이터가 켜져 있는지 확인하세요.",
+                "Add the “소리다이브 외출 통화” shortcut once. When you tap Start call, Shortcuts may briefly open. It turns cellular data off and back on only when needed. If you interrupt it, check that data is on."
+            ))) {
+                Switch(title: LocalizedStringKey(SoriBrand.text("셀룰러 자동 연결", "Auto-connect on cellular")),
+                       note: LocalizedStringKey(SoriBrand.text("Wi-Fi에서는 단축어를 건너뛰어요.", "Wi-Fi calls skip the shortcut.")),
+                       icon: "cellularbars", on: $automaticCellular)
+                    .accessibilityIdentifier("settings.automaticCellular")
+                CellularShortcutExport()
             }
             FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
                 Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)

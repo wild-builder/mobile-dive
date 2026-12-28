@@ -256,6 +256,42 @@ import XCTest
     }
     // Use real SwiftUI screens with the offline call double. No capture,
     // account, pairing or live actions on a physical phone.
+    func testCellularShortcutReturn() {
+        let app = open("--test-paired","--test-signed-in","--test-preview","ready",
+                       "--test-cellular","--test-shortcut-return","-AppleLanguages","(ko)","-AppleLocale","ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.start").tap()
+        visible(app, "화면 공유를 승인해 주세요")
+        button(app, "flight.stop").tap()
+        button(app, "flight.start")
+    }
+
+    func testMissingShortcutDoesNotShare() {
+        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular")
+        defer { app.terminate() }
+        button(app, "flight.start").tap()
+        visible(app, "Check the cellular shortcut")
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
+        button(app, "Start without shortcut").tap()
+        visible(app, "Share your screen")
+        button(app, "flight.stop").tap()
+    }
+
+    func testCellularSettings() {
+        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular",
+                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.settings").tap()
+        button(app, "settings.connection").tap()
+        let preference = app.switches["settings.automaticCellular"].firstMatch
+        XCTAssertTrue(preference.waitForExistence(timeout: 6))
+        XCTAssertEqual(preference.value as? String, "1")
+        XCTAssertTrue(app.buttons["settings.saveCellularShortcut"].firstMatch.exists)
+        capture(app,"cellular-settings")
+        preference.coordinate(withNormalizedOffset: CGVector(dx:0.9,dy:0.5)).tap()
+        XCTAssertEqual(preference.value as? String, "0")
+    }
+
     func testKoreanLaunchAndPrivacy() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")

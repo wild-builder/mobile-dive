@@ -36,6 +36,8 @@ sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
 cp -R iOS/App/Assets.xcassets iOS/App/AppIcon.icon "$d/App/"
 cp iOS/App/Sori*.swift iOS/App/Localizable.xcstrings "$d/App/"
+# Stand-in lets the UI exercise the optional offline export row without shipping a signed asset.
+printf 'AEA1-simulator-fixture' > "$d/App/SoriDiveCellular.dat"
 python3 - "$d" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1])

@@ -1,5 +1,6 @@
 // Modified by Wild Builder for Korean input and its regression tests.
 import AVFAudio
+import AppIntents
 import SwiftUI
 import UIKit
 
@@ -23,6 +24,10 @@ struct LiveView: View {
     @AppStorage("sori.animations") private var animations = true
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var ended = false
+    @AppStorage(CellularShortcut.preferenceKey) private var automaticCellular = true
+    private let cellular = CellularShortcut.shared
+    @State private var automaticCall = false
+    @State private var showShortcutHelp = false
     private var presentation: SoriCallPresentation {
         SoriCallPresentation(model, setup: setup, micDenied: micDenied)
     }
@@ -87,6 +92,8 @@ struct LiveView: View {
         routed
             .preferredColorScheme(SoriTheme.scheme(appearance))
             .onChange(of: model.phase) { before, after in
+                if after == .idle { automaticCall = false }
+                if after != .idle && cellular.state != .idle { cellular.reset() }
                 if before == .live && after == .stopping { ended = true }
                 if after != .idle && after != .stopping { ended = false }
                 if after != .live { draft = ""; writing = false }
@@ -102,6 +109,38 @@ struct LiveView: View {
         following
             .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
                 if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
+            }
+            .task(id: cellular.state) {
+                let state = cellular.state
+                switch state {
+                case .waiting(let id), .returning(let id), .checking(let id):
+                    let check = state == .checking(id)
+                    do { try await Task.sleep(for: .seconds(check ? 2 : 18)) } catch { return }
+                    if state == cellular.state { cellular.failed(id) }
+                default: break
+                }
+            }
+            .onChange(of: cellular.state == .help && scene == .active) { _, visible in
+                if visible { showShortcutHelp = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                cellular.reset()
+                showShortcutHelp = false
+            }
+            .alert(SoriBrand.text("단축어 연결을 확인해 주세요", "Check the cellular shortcut"), isPresented: $showShortcutHelp) {
+                Button(SoriBrand.text("일반 연결", "Start without shortcut")) {
+                    cellular.reset()
+                    if canStartCall && !guided && !paused { model.start() }
+                }
+                Button(SoriBrand.text("설정", "Settings")) {
+                    cellular.reset()
+                    sheet = .settings
+                }
+                Button("Cancel", role: .cancel) { cellular.reset() }
+            } message: {
+                Text(verbatim: SoriBrand.text(
+                    "‘소리다이브 외출 통화’가 시작되지 않았어요. 설정 → 연결에서 단축어 파일을 저장하고 파일 앱에서 원래 이름으로 추가하세요. 셀룰러 데이터가 켜져 있는지도 확인하세요.",
+                    "The shortcut didn’t start. In Settings → Connection, save the shortcut, then open it in Files and keep the name “소리다이브 외출 통화”. Check that cellular data is on."))
             }
             .onChange(of: PhoneMind.shared.state) { model.mindChanged() }
             .onChange(of: model.supportStep) { _, step in
@@ -131,6 +170,7 @@ struct LiveView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header.padding(.horizontal, 22).padding(.top, 8)
+                    .disabled(cellular.busy)
                 if guided {
                     FlightGuide(
                         model: model, device: setup,
@@ -301,10 +341,24 @@ struct LiveView: View {
     /// The panel covers the lower part of the screen, so its steps go on top.
     private var sharing: Bool { model.phase == .sharing || !model.todo.isEmpty }
 
+    private var automaticSteps: [String] {
+        let t = SoriBrand.text
+        return [
+            t("단축어가 데이터를 잠시 꺼요. 전환이 멈추면 제어 센터에서 셀룰러 데이터만 끄고 돌아오세요.", "If the shortcut stalls, turn off only cellular data in Control Center, then come back."),
+            t("이 화면에서 기기 연결을 기다려 주세요.", "Keep SoriDive open while it connects."),
+            t("데이터를 다시 켜요. 연결이 멈췄다면 제어 센터에서 셀룰러 데이터를 켜 주세요.", "Restoring data. If it stalls, turn cellular data on in Control Center.")
+        ]
+    }
+
     @ViewBuilder private func stage(airy: Bool) -> some View {
         let state = presentation
         VStack(spacing: 0) {
-            if sharing {
+            if automaticCall && model.phase == .waking && model.todo.count == 3 {
+                FlightTitle(title: SoriBrand.text("셀룰러로 연결하고 있어요", "Connecting on cellular"))
+                    .padding(.bottom, 26)
+                FlightSteps(steps: automaticSteps, now: model.todoNow)
+                if airy { Spacer(minLength: 0) }
+            } else if sharing {
                 HStack(spacing: 12) {
                     if model.phase == .sharing && !typeSize.isAccessibilitySize {
                         SoriWave(mood: .sharing, paused: paused, symbol: "rectangle.on.rectangle")
@@ -450,14 +504,17 @@ struct LiveView: View {
             }
             #endif
             HStack(spacing: 12) {
-                Button(action: model.start) {
-                    if typeSize.isAccessibilitySize {
+                Button(action: startFromButton) {
+                    if cellular.busy {
+                        Text(verbatim: SoriBrand.text("연결 준비 중…", "Getting ready…"))
+                    } else if typeSize.isAccessibilitySize {
                         Text(interrupted ? "Try again" : "Start call")
                     } else {
                         Label(interrupted ? "Try again" : "Start call", systemImage: interrupted ? "arrow.clockwise" : "waveform")
                     }
                 }
                 .buttonStyle(FlightButton()).accessibilityIdentifier("flight.start")
+                .disabled(cellular.busy)
                 if !interrupted { SpeakButton() }
             }
         }
@@ -496,8 +553,50 @@ struct LiveView: View {
         return nil
     }
 
+    /// Only the explicit in-app tap launches Shortcuts. Resuming the app,
+    /// an incoming intent and a failed handoff never re-enter this method.
+    private func startFromButton() {
+        guard !paused, !guided, canStartCall, let id = cellular.begin() else { return }
+        Task { @MainActor in
+            let onCell = automaticCellular ? await CellularShortcut.cellularOnly() : false
+            let ready = !paused && !guided && canStartCall && UIApplication.shared.isProtectedDataAvailable
+            switch cellular.route(id, enabled: automaticCellular, cellular: onCell, ready: ready) {
+            case .ignore: return
+            case .direct: model.start()
+            case .shortcut:
+                guard let url = CellularShortcut.url else { cellular.failed(id); return }
+                #if targetEnvironment(simulator)
+                // No real shortcut or network changes in the simulator.
+                if ProcessInfo.processInfo.arguments.contains("--test-shortcut-return") {
+                    _ = try? await StartSkydive().perform()
+                } else {
+                    cellular.failed(id)
+                }
+                #else
+                if !(await UIApplication.shared.open(url)) { cellular.failed(id) }
+                #endif
+            }
+        }
+    }
+
     /// Control Center, the Action button or Siri. Unfinished setup just stays on screen.
     private func pressed(_ action: CallRequest.Action) async {
+        if case .cellular(let id) = action {
+            // Scene activation can precede UIApplication becoming active.
+            let app = UIApplication.shared
+            for _ in 0..<20 where app.applicationState != .active {
+                guard cellular.state == .returning(id) else { return }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            guard cellular.state == .returning(id) else { return }
+            guard idle, !guided, !paused, canStartCall, app.isProtectedDataAvailable, app.applicationState == .active
+                else { cellular.failed(id); return }
+            guard cellular.accept(id) else { return }
+            automaticCall = true
+            model.start()
+            if model.phase == .idle { automaticCall = false }
+            return
+        }
         if live {
             if action == .toggle { model.stop() }
             return

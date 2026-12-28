@@ -1,0 +1,97 @@
+// SoriDive · Wild Builder
+import Foundation
+import Network
+import Observation
+
+/// Owned by the app, like CallRequest. Only a tap in LiveView may create a handoff.
+/// There is no inbound URL that can initiate a call.
+@MainActor @Observable final class CellularShortcut {
+    static let shared = CellularShortcut()
+    static let preferenceKey = "sori.automaticCellular"
+    static let name = "소리다이브 외출 통화"
+    static var url: URL? {
+        var parts = URLComponents()
+        parts.scheme = "shortcuts"
+        parts.host = "run-shortcut"
+        parts.queryItems = [URLQueryItem(name: "name", value: name)]
+        return parts.url
+    }
+
+    enum State: Equatable {
+        case idle, checking(UUID), waiting(UUID), returning(UUID), help
+    }
+    enum Route: Equatable { case direct, shortcut, ignore }
+    enum Intent: Equatable { case normal, start(UUID), ignore }
+    private(set) var state = State.idle
+    private var ignoreUntil: ContinuousClock.Instant?
+    var busy: Bool { state != .idle && state != .help }
+
+    /// Use separate path monitors. A VPN can hide both underlying interfaces.
+    static func cellularOnly() async -> Bool {
+        #if targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("--test-cellular")
+        #else
+        async let wifi = available(.wifi)
+        async let cell = available(.cellular)
+        let status = await (wifi, cell)
+        return status.0 == false && status.1 == true
+        #endif
+    }
+
+    private static func available(_ type: NWInterface.InterfaceType) async -> Bool? {
+        let monitor = NWPathMonitor(requiredInterfaceType: type)
+        defer { monitor.cancel() }
+        for await path in monitor { return path.status == .satisfied }
+        return nil
+    }
+
+    func begin() -> UUID? {
+        guard state == .idle else { return nil }
+        let id = UUID()
+        state = .checking(id)
+        return id
+    }
+
+    func route(_ id: UUID, enabled: Bool, cellular: Bool, ready: Bool) -> Route {
+        guard state == .checking(id) else { return .ignore }
+        guard ready, enabled && cellular else {
+            state = .idle
+            return ready ? .direct : .ignore
+        }
+        state = .waiting(id)
+        return .shortcut
+    }
+
+    /// A return from our own shortcut can never toggle an ongoing call off.
+    func takeIntent() -> Intent {
+        switch state {
+        case .waiting(let id):
+            state = .returning(id)
+            return .start(id)
+        case .returning, .help, .checking:
+            return .ignore
+        case .idle:
+            if let ignoreUntil, ContinuousClock.now < ignoreUntil { return .ignore }
+            return .normal
+        }
+    }
+
+    func accept(_ id: UUID) -> Bool {
+        guard state == .returning(id) else { return false }
+        state = .idle
+        ignoreUntil = .now + .seconds(2)
+        return true
+    }
+
+    /// Opening Shortcuts doesn't prove that the named shortcut was installed.
+    func failed(_ id: UUID) {
+        guard state == .waiting(id) || state == .returning(id) || state == .checking(id) else { return }
+        state = .help
+        ignoreUntil = .now + .seconds(25)
+    }
+
+    func reset() {
+        if busy { ignoreUntil = .now + .seconds(25) }
+        state = .idle
+    }
+}

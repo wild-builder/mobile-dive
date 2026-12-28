@@ -31,6 +31,7 @@ import Foundation
         _ = try await DiveControlIntent(.refresh).perform()
         precondition(ControlHost.presses == [.start,.stop,.stop,.refresh] && requests.take() == nil)
         await checkControlSync()
+        try await checkCellularStart()
         requests.ask(.start)
         precondition(requests.take() == .start && requests.take() == nil)
         _ = try await StartSkydive().perform()
@@ -38,6 +39,19 @@ import Foundation
         // Once setup is done, the call starts or ends without opening the app.
         ControlHost.ready=true
         _ = try await StartSkydive().perform()
+        precondition(requests.take() == nil)
+        // The app button handed off to Shortcuts. Even when the original
+        // toggle would end a call, this return can only request a start.
+        let relay = CellularShortcut.shared
+        let ticket = relay.begin()!
+        precondition(relay.route(ticket, enabled: true, cellular: true, ready: true) == .shortcut)
+        _ = try await StartSkydive().perform()
+        precondition(requests.take() == .cellular(ticket))
+        precondition(relay.accept(ticket))
+        do {
+            _ = try await StartSkydive().perform()
+            preconditionFailure("A duplicate must not advance to the data switch")
+        } catch is CancellationError {}
         precondition(requests.take() == nil)
         var gate=ControlFrontGate()
         let own=ProcessInfo.processInfo.processIdentifier
@@ -60,6 +74,46 @@ import Foundation
         precondition(gate.sample(own,at:4.31) == nil)
         precondition(gate.sample(one,at:4.32) == nil)
         print("PASS background button, explicit stop, original shortcut and stable foreground")
+    }
+
+    @MainActor static func checkCellularStart() async throws {
+        let url = CellularShortcut.url!
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        precondition(parts.scheme == "shortcuts" && parts.host == "run-shortcut")
+        precondition(parts.queryItems == [.init(name: "name", value: "소리다이브 외출 통화")])
+        precondition(url.absoluteString.contains("%20") && !url.absoluteString.contains("+"))
+        for enabled in [true, false] {
+            for cellular in [true, false] {
+                for ready in [true, false] {
+                    let test = CellularShortcut()
+                    let id = test.begin()!
+                    precondition(test.begin() == nil && test.takeIntent() == .ignore)
+                    precondition(test.route(UUID(), enabled: true, cellular: true, ready: true) == .ignore)
+                    let result = test.route(id, enabled: enabled, cellular: cellular, ready: ready)
+                    precondition(result == (!ready ? .ignore : enabled && cellular ? .shortcut : .direct))
+                    if result == .shortcut {
+                        precondition(test.takeIntent() == .start(id))
+                        precondition(test.takeIntent() == .ignore && !test.accept(UUID()))
+                        precondition(test.accept(id) && !test.accept(id))
+                        precondition(test.takeIntent() == .ignore)
+                    }
+                    precondition(test.state == .idle)
+                }
+            }
+        }
+        let interrupted = CellularShortcut()
+        let old = interrupted.begin()!
+        interrupted.reset()
+        precondition(interrupted.route(old, enabled: true, cellular: true, ready: true) == .ignore)
+        let id = interrupted.begin()!
+        precondition(interrupted.route(id, enabled: true, cellular: true, ready: true) == .shortcut)
+        interrupted.failed(old)
+        precondition(interrupted.state == .waiting(id))
+        interrupted.failed(id)
+        precondition(interrupted.state == .help && interrupted.takeIntent() == .ignore)
+        interrupted.reset()
+        precondition(!interrupted.accept(id) && interrupted.takeIntent() == .ignore)
+        print("PASS cellular URL, no clipboard or callback, manual fallback and one-shot return")
     }
 
     @MainActor static func checkControlSync() async {

@@ -10,7 +10,7 @@ swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,O
 "$work/moves"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$work/Phase.swift"
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{StartAction,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
+    iOS/App/{StartAction,SoriCellular,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
 "$work/controls"
 swiftc -swift-version 5 -parse-as-library \
     iOS/App/AirplaneStep.swift "$work/Phase.swift" Tests/Flight/Steps.swift -o "$work/steps"
