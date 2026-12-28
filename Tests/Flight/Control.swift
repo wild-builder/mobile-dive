@@ -77,11 +77,30 @@ import Foundation
     }
 
     @MainActor static func checkCellularStart() async throws {
-        let url = CellularShortcut.url!
+        let url = CellularShortcut.url(for: .standard)!
         let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         precondition(parts.scheme == "shortcuts" && parts.host == "run-shortcut")
         precondition(parts.queryItems == [.init(name: "name", value: "소리다이브 외출 통화")])
         precondition(url.absoluteString.contains("%20") && !url.absoluteString.contains("+"))
+        let nfc = "소리다이브 외출 통화"
+        let nfd = nfc.decomposedStringWithCanonicalMapping
+        // Swift equality ignores normalization. URL lookup must preserve all bytes.
+        precondition(nfc.utf8.count == 29 && nfd.utf8.count == 62)
+        precondition(url.absoluteString.hasPrefix("shortcuts://run-shortcut?name=%E1%84%89"))
+        let names: [(CellularShortcut.NameFormat, String)] = [
+            (.standard, nfd), (.decomposed, nfd), (.composed, nfc), (.english, "SoriDiveCellular")
+        ]
+        for (format, name) in names {
+            for dest in [CellularShortcut.Destination.run, .editor] {
+                let address = CellularShortcut.url(for: format, destination: dest)!
+                let parsed = URLComponents(url: address, resolvingAgainstBaseURL: false)!
+                precondition(parsed.host == (dest == .editor ? "open-shortcut" : "run-shortcut"))
+                precondition(parsed.queryItems?.count == 1 && parsed.queryItems?.first?.name == "name")
+                precondition(parsed.queryItems!.first!.value!.utf8.elementsEqual(name.utf8))
+                precondition(!address.absoluteString.contains("%25"))
+            }
+        }
+        print("PASS exact NFD, NFC and ASCII encoded names, editor-only check, no double escaping")
         for enabled in [true, false] {
             for cellular in [true, false] {
                 for ready in [true, false] {

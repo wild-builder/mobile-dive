@@ -277,6 +277,26 @@ import XCTest
         button(app, "flight.stop").tap()
     }
 
+    func testShortcutNameRecovery() {
+        // A mock library configured with only the English name must reject the
+        // first request. Nothing should run again until a second explicit tap.
+        let app = open("--test-paired","--test-signed-in","--test-preview","ready",
+                       "--test-cellular","--test-english-shortcut","--test-shortcut-return",
+                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.start").tap()
+        button(app, "단축어 이름 확인").tap()
+        XCTAssertTrue(app.navigationBars["단축어 연결"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["settings.checkShortcutName"].firstMatch.exists)
+        capture(app, "shortcut-name")
+        button(app, "settings.shortcutNameFormat").tap()
+        button(app, "영문").tap()
+        button(app, "flight.done").tap()
+        button(app, "flight.start").tap()
+        visible(app, "화면 공유를 승인해 주세요")
+        button(app, "flight.stop").tap()
+    }
+
     func testCellularSettings() {
         let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular",
                        "-AppleLanguages","(ko)","-AppleLocale","ko_KR")

@@ -44,3 +44,64 @@ struct CellularShortcutExport: View {
         }
     }
 }
+
+private extension CellularShortcut.NameFormat {
+    var label: String {
+        switch self {
+        case .decomposed: SoriBrand.text("한글 분리형", "Korean (NFD)")
+        case .composed: SoriBrand.text("한글 완성형", "Korean (NFC)")
+        case .english: SoriBrand.text("영문", "English")
+        }
+    }
+}
+
+struct ShortcutNameRows: View {
+    @AppStorage(CellularShortcut.nameFormatKey) private var format = CellularShortcut.NameFormat.standard
+    private let t = SoriBrand.text
+
+    private var hint: String {
+        switch format {
+        case .decomposed:
+            t("파일에서 추가한 ‘소리다이브 외출 통화’에 권장해요.", "Recommended for “소리다이브 외출 통화” added from a file.")
+        case .composed:
+            t("‘소리다이브 외출 통화’를 직접 입력한 경우에 사용하세요.", "For a shortcut you renamed to “소리다이브 외출 통화” by typing.")
+        case .english:
+            t("단축어 앱에서 기존 이름을 SoriDiveCellular로 바꾸세요.", "Rename the existing shortcut to SoriDiveCellular in Shortcuts.")
+        }
+    }
+    var body: some View {
+        FlightRow(title: LocalizedStringKey(t("단축어 이름 형식", "Shortcut name format")),
+                  note: LocalizedStringKey(hint), icon: "textformat") {
+            Picker(t("단축어 이름 형식", "Shortcut name format"), selection: $format) {
+                ForEach(CellularShortcut.NameFormat.allCases, id: \.self) { mode in
+                    Text(verbatim: mode.label).tag(mode)
+                }
+            }
+            .labelsHidden().pickerStyle(.menu).tint(FlightPalette.accent)
+            .accessibilityIdentifier("settings.shortcutNameFormat")
+        }
+        if let url = CellularShortcut.url(for: format, destination: .editor) {
+            Link(destination: url) {
+                FlightRow(title: LocalizedStringKey(t("단축어 이름 확인", "Check shortcut name")),
+                          note: LocalizedStringKey(t("통화를 시작하지 않고 단축어 편집 화면만 열어요.", "Open the editor without starting a call.")),
+                          icon: "magnifyingglass") { RowArrow(leaves: true) }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("settings.checkShortcutName")
+        }
+    }
+}
+
+struct ShortcutNameHelp: View {
+    let close: () -> Void
+    var body: some View {
+        FlightPage(title: LocalizedStringKey(SoriBrand.text("단축어 연결", "Cellular shortcut")), close: close) {
+            FlightSection(footer: LocalizedStringKey(SoriBrand.text(
+                "단축어가 안 열리면 다른 이름 형식을 선택해 보세요. 편집 화면이 열리면 소리다이브로 돌아와 통화 시작을 누르세요. 처음 사용하는 경우에만 파일을 저장해 추가하세요.",
+                "If the editor won’t open, try a different name format. Once the editor opens, return to SoriDive and tap Start call. Only save and add the file if you don’t already have the shortcut."
+            ))) {
+                ShortcutNameRows()
+                CellularShortcutExport()
+            }
+        }
+    }
+}

@@ -26,6 +26,7 @@ struct LiveView: View {
     @State private var ended = false
     @AppStorage(CellularShortcut.preferenceKey) private var automaticCellular = true
     private let cellular = CellularShortcut.shared
+    @AppStorage(CellularShortcut.nameFormatKey) private var nameFormat = CellularShortcut.NameFormat.standard
     @State private var automaticCall = false
     @State private var showShortcutHelp = false
     private var presentation: SoriCallPresentation {
@@ -35,7 +36,7 @@ struct LiveView: View {
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
 
     private enum Panel: Identifiable {
-        case settings, help, options, router, mind
+        case settings, help, options, router, mind, shortcutName
         var id: Self { self }
     }
 
@@ -132,15 +133,15 @@ struct LiveView: View {
                     cellular.reset()
                     if canStartCall && !guided && !paused { model.start() }
                 }
-                Button(SoriBrand.text("설정", "Settings")) {
+                Button(SoriBrand.text("단축어 이름 확인", "Check shortcut name")) {
                     cellular.reset()
-                    sheet = .settings
+                    sheet = .shortcutName
                 }
                 Button("Cancel", role: .cancel) { cellular.reset() }
             } message: {
                 Text(verbatim: SoriBrand.text(
-                    "‘소리다이브 외출 통화’가 시작되지 않았어요. 설정 → 연결에서 단축어 파일을 저장하고 파일 앱에서 원래 이름으로 추가하세요. 셀룰러 데이터가 켜져 있는지도 확인하세요.",
-                    "The shortcut didn’t start. In Settings → Connection, save the shortcut, then open it in Files and keep the name “소리다이브 외출 통화”. Check that cellular data is on."))
+                    "단축어가 응답하지 않았어요. 이미 추가했다면 이름 형식을 확인하세요. 셀룰러 데이터가 켜져 있는지도 확인해 주세요.",
+                    "The shortcut didn’t respond. If you’ve added it already, check its name format. Make sure cellular data is on."))
             }
             .onChange(of: PhoneMind.shared.state) { model.mindChanged() }
             .onChange(of: model.supportStep) { _, step in
@@ -222,6 +223,7 @@ struct LiveView: View {
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
+                case .shortcutName: ShortcutNameHelp { sheet = nil }
                 case .help: HelpPage { sheet = nil }
                 case .mind: OnPhonePage { sheet = nil }
                 case .options:
@@ -564,10 +566,15 @@ struct LiveView: View {
             case .ignore: return
             case .direct: model.start()
             case .shortcut:
-                guard let url = CellularShortcut.url else { cellular.failed(id); return }
+                guard let url = CellularShortcut.url(for: nameFormat) else { cellular.failed(id); return }
                 #if targetEnvironment(simulator)
                 // No real shortcut or network changes in the simulator.
-                if ProcessInfo.processInfo.arguments.contains("--test-shortcut-return") {
+                let args = ProcessInfo.processInfo.arguments
+                let expected = args.contains("--test-english-shortcut") ? "SoriDiveCellular"
+                    : "소리다이브 외출 통화".decomposedStringWithCanonicalMapping
+                let received = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
+                if args.contains("--test-shortcut-return"), url.host == "run-shortcut",
+                   received?.utf8.elementsEqual(expected.utf8) == true {
                     _ = try? await StartSkydive().perform()
                 } else {
                     cellular.failed(id)

@@ -8,12 +8,32 @@ import Observation
 @MainActor @Observable final class CellularShortcut {
     static let shared = CellularShortcut()
     static let preferenceKey = "sori.automaticCellular"
-    static let name = "소리다이브 외출 통화"
-    static var url: URL? {
+    nonisolated static let name = "소리다이브 외출 통화"
+    static let nameFormatKey = "sori.cellularShortcutNameFormat"
+    // Swift considers composed and decomposed Hangul equal, but Shortcuts
+    // receives the actual UTF-8 bytes. The signed file imports as NFD here.
+    // Persist the format, not the title, so even an NFC ↔ NFD switch is visible.
+    enum NameFormat: String, CaseIterable {
+        case decomposed, composed, english
+        static let standard = Self.decomposed
+        var title: String {
+            switch self {
+            case .decomposed: return CellularShortcut.name.decomposedStringWithCanonicalMapping
+            case .composed: return CellularShortcut.name.precomposedStringWithCanonicalMapping
+            case .english: return "SoriDiveCellular"
+            }
+        }
+    }
+    enum Destination: String {
+        case run = "run-shortcut"
+        case editor = "open-shortcut"
+    }
+
+    static func url(for format: NameFormat, destination: Destination = .run) -> URL? {
         var parts = URLComponents()
         parts.scheme = "shortcuts"
-        parts.host = "run-shortcut"
-        parts.queryItems = [URLQueryItem(name: "name", value: name)]
+        parts.host = destination.rawValue
+        parts.queryItems = [URLQueryItem(name: "name", value: format.title)]
         return parts.url
     }
 
