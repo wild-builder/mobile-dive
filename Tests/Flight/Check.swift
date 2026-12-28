@@ -264,6 +264,32 @@ import XCTest
         visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.start")
+        button(app, "flight.settings").tap()
+        button(app, "settings.connection").tap()
+        let install = app.buttons["settings.installCellularShortcut"].firstMatch
+        XCTAssertTrue(install.waitForExistence(timeout: 6))
+        XCTAssertFalse(install.isEnabled)
+        XCTAssertTrue(install.label.contains("단축어 연결 완료"))
+        XCTAssertFalse(app.buttons["settings.saveCellularShortcut"].exists)
+        capture(app, "shortcut-connected")
+        button(app, "settings.reconnectCellularShortcut").tap()
+        XCTAssertTrue(install.isEnabled)
+        XCTAssertTrue(app.buttons["settings.saveCellularShortcut"].exists)
+    }
+
+    func testShortcutInstallMenu() {
+        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular",
+                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
+        defer { app.terminate() }
+        let install = connection(app, "settings.installCellularShortcut")
+        XCTAssertTrue(install.label.contains("단축어 설치하기"))
+        install.tap()
+        // A simulator may lack Shortcuts. Never send a fixture to another app.
+        let blocked = NSPredicate(format: "hittable == false")
+        let waiting = XCTNSPredicateExpectation(predicate: blocked, object: install)
+        XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 6), .completed)
+        capture(app, "shortcut-install")
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
     }
 
     func testMissingShortcutDoesNotShare() {
@@ -287,6 +313,7 @@ import XCTest
         button(app, "flight.start").tap()
         button(app, "단축어 이름 확인").tap()
         XCTAssertTrue(app.navigationBars["단축어 연결"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["settings.installCellularShortcut"].firstMatch.isEnabled)
         XCTAssertTrue(app.descendants(matching: .any)["settings.checkShortcutName"].firstMatch.exists)
         capture(app, "shortcut-name")
         button(app, "settings.shortcutNameFormat").tap()
@@ -306,6 +333,7 @@ import XCTest
         let preference = app.switches["settings.automaticCellular"].firstMatch
         XCTAssertTrue(preference.waitForExistence(timeout: 6))
         XCTAssertEqual(preference.value as? String, "1")
+        XCTAssertTrue(app.buttons["settings.installCellularShortcut"].firstMatch.isEnabled)
         XCTAssertTrue(app.buttons["settings.saveCellularShortcut"].firstMatch.exists)
         capture(app,"cellular-settings")
         preference.coordinate(withNormalizedOffset: CGVector(dx:0.9,dy:0.5)).tap()

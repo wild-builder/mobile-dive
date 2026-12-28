@@ -10,6 +10,8 @@ import Observation
     static let preferenceKey = "sori.automaticCellular"
     nonisolated static let name = "소리다이브 외출 통화"
     static let nameFormatKey = "sori.cellularShortcutNameFormat"
+    // Local evidence of a successful handoff, not a copy of the Shortcuts library.
+    static let confirmedFormatKey = "sori.cellularShortcut.confirmedFormat.v1"
     // Swift considers composed and decomposed Hangul equal, but Shortcuts
     // receives the actual UTF-8 bytes. The signed file imports as NFD here.
     // Persist the format, not the title, so even an NFC ↔ NFD switch is visible.
@@ -44,7 +46,14 @@ import Observation
     enum Intent: Equatable { case normal, start(UUID), ignore }
     private(set) var state = State.idle
     private var ignoreUntil: ContinuousClock.Instant?
+    private let defaults: UserDefaults
+    private var requestedFormat = NameFormat.standard
+    private var checkedID: UUID?
     var busy: Bool { state != .idle && state != .help }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     /// Use separate path monitors. A VPN can hide both underlying interfaces.
     static func cellularOnly() async -> Bool {
@@ -72,14 +81,23 @@ import Observation
         return id
     }
 
-    func route(_ id: UUID, enabled: Bool, cellular: Bool, ready: Bool) -> Route {
+    func route(_ id: UUID, enabled: Bool, cellular: Bool, ready: Bool,
+               format: NameFormat = .standard) -> Route {
         guard state == .checking(id) else { return .ignore }
         guard ready, enabled && cellular else {
             state = .idle
             return ready ? .direct : .ignore
         }
+        requestedFormat = format
+        checkedID = nil
         state = .waiting(id)
         return .shortcut
+    }
+
+    // The existing signed workflow checks Wi-Fi before StartSkydive. A direct
+    // Siri or Control Center start alone must not mark the workflow as connected.
+    func observedWiFiStep() {
+        if case .waiting(let id) = state { checkedID = id }
     }
 
     /// A return from our own shortcut can never toggle an ongoing call off.
@@ -98,6 +116,9 @@ import Observation
 
     func accept(_ id: UUID) -> Bool {
         guard state == .returning(id) else { return false }
+        if checkedID == id {
+            defaults.set(requestedFormat.rawValue, forKey: Self.confirmedFormatKey)
+        }
         state = .idle
         ignoreUntil = .now + .seconds(2)
         return true
@@ -106,6 +127,11 @@ import Observation
     /// Opening Shortcuts doesn't prove that the named shortcut was installed.
     func failed(_ id: UUID) {
         guard state == .waiting(id) || state == .returning(id) || state == .checking(id) else { return }
+        // Only a missed return for this exact name calls the saved status into
+        // question. A lock, a rejected screen-share or a failed call does not.
+        if state == .waiting(id), defaults.string(forKey: Self.confirmedFormatKey) == requestedFormat.rawValue {
+            defaults.removeObject(forKey: Self.confirmedFormatKey)
+        }
         state = .help
         ignoreUntil = .now + .seconds(25)
     }

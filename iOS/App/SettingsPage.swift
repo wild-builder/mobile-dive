@@ -228,8 +228,7 @@ struct ConnectionPage: View {
                        note: LocalizedStringKey(SoriBrand.text("Wi-Fi에서는 단축어를 건너뛰어요.", "Wi-Fi calls skip the shortcut.")),
                        icon: "cellularbars", on: $automaticCellular)
                     .accessibilityIdentifier("settings.automaticCellular")
-                ShortcutNameRows()
-                CellularShortcutExport()
+                CellularShortcutInstallation()
             }
             FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
                 Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)

@@ -32,6 +32,7 @@ import Foundation
         precondition(ControlHost.presses == [.start,.stop,.stop,.refresh] && requests.take() == nil)
         await checkControlSync()
         try await checkCellularStart()
+        checkShortcutConfirmation(in: defaults)
         requests.ask(.start)
         precondition(requests.take() == .start && requests.take() == nil)
         _ = try await StartSkydive().perform()
@@ -74,6 +75,44 @@ import Foundation
         precondition(gate.sample(own,at:4.31) == nil)
         precondition(gate.sample(one,at:4.32) == nil)
         print("PASS background button, explicit stop, original shortcut and stable foreground")
+    }
+
+    @MainActor static func checkShortcutConfirmation(in defaults: UserDefaults) {
+        let key = CellularShortcut.confirmedFormatKey
+        let flow = CellularShortcut(defaults: defaults)
+        func stored() -> String? { defaults.string(forKey: key) }
+        func waitForReturn(_ format: CellularShortcut.NameFormat = .standard) -> UUID {
+            let id = flow.begin()!
+            precondition(flow.route(id, enabled: true, cellular: true, ready: true, format: format) == .shortcut)
+            return id
+        }
+        flow.observedWiFiStep()
+        let unrelated = waitForReturn()
+        precondition(flow.takeIntent() == .start(unrelated) && flow.accept(unrelated))
+        precondition(stored() == nil, "Direct start during wait cannot verify a shortcut")
+        let aborted = waitForReturn()
+        flow.observedWiFiStep()
+        flow.reset()
+        precondition(!flow.accept(aborted) && stored() == nil)
+        let id = waitForReturn()
+        flow.observedWiFiStep()
+        precondition(flow.takeIntent() == .start(id) && !flow.accept(aborted) && stored() == nil)
+        precondition(flow.accept(id) && stored() == CellularShortcut.NameFormat.standard.rawValue)
+        let direct = flow.begin()!
+        precondition(flow.route(direct, enabled: true, cellular: false, ready: true) == .direct)
+        let other = waitForReturn(.composed)
+        flow.failed(other)
+        flow.reset()
+        precondition(stored() == CellularShortcut.NameFormat.decomposed.rawValue)
+        let timeout = waitForReturn()
+        flow.failed(timeout)
+        precondition(stored() == nil)
+        flow.reset()
+        let english = waitForReturn(.english)
+        flow.observedWiFiStep()
+        precondition(flow.takeIntent() == .start(english) && flow.accept(english))
+        precondition(stored() == CellularShortcut.NameFormat.english.rawValue)
+        print("PASS only matching Wi-Fi step and foreground return confirm a name, recovery on missed return")
     }
 
     @MainActor static func checkCellularStart() async throws {

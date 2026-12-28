@@ -562,7 +562,7 @@ struct LiveView: View {
         Task { @MainActor in
             let onCell = automaticCellular ? await CellularShortcut.cellularOnly() : false
             let ready = !paused && !guided && canStartCall && UIApplication.shared.isProtectedDataAvailable
-            switch cellular.route(id, enabled: automaticCellular, cellular: onCell, ready: ready) {
+            switch cellular.route(id, enabled: automaticCellular, cellular: onCell, ready: ready, format: nameFormat) {
             case .ignore: return
             case .direct: model.start()
             case .shortcut:
@@ -575,6 +575,7 @@ struct LiveView: View {
                 let received = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
                 if args.contains("--test-shortcut-return"), url.host == "run-shortcut",
                    received?.utf8.elementsEqual(expected.utf8) == true {
+                    cellular.observedWiFiStep()
                     _ = try? await StartSkydive().perform()
                 } else {
                     cellular.failed(id)
