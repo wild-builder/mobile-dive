@@ -22,6 +22,7 @@ struct SettingsPage: View {
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
+    let withdraw: () -> Void
     @Environment(\.scenePhase) private var scene
     @State private var microphone = AVAudioApplication.shared.recordPermission
     @State private var alerts: UNAuthorizationStatus?
@@ -48,6 +49,10 @@ struct SettingsPage: View {
                     }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
+                NavigationLink { SoriPrivacy(withdraw: withdraw) } label: {
+                    FlightRow(title: "Privacy", icon: "hand.raised") { RowArrow() }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.privacy")
             }
             FlightSection(title: "Quick start") {
                 ForEach(StartWay.allCases) { way in
@@ -156,35 +161,13 @@ private struct AboutSoriDive: View {
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.share")
                 Outside(title: "SoriDive on GitHub", icon: "chevron.left.forwardslash.chevron.right", link: Maker.site)
-                NavigationLink { SoriPrivacy() } label: {
-                    FlightRow(title: "Privacy", icon: "hand.raised") { RowArrow() }
-                }
-                .buttonStyle(RowButton()).accessibilityIdentifier("settings.privacy")
+
             }
             FlightSection(title: "Open source and credits", footer: "Based on Mobile Dive by PallavAg. See the original project and licenses for the work behind SoriDive.") {
                 Outside(title: "Mobile Dive · PallavAg", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
                 Outside(title: "Licenses and notices", icon: "doc.text", link: Maker.site.appendingPathComponent("blob/wild/NOTICE"))
                 Outside(title: "@pallavmac on X", icon: "at", link: Maker.x).accessibilityIdentifier("flight.x")
                 Outside(title: "Support the original author", icon: "cup.and.saucer", link: Maker.coffee).accessibilityIdentifier("flight.coffee")
-            }
-        }
-    }
-}
-
-private struct SoriPrivacy: View {
-    var body: some View {
-        ChoicePage(title: "Privacy") {
-            FlightTitle(title: String(localized: "Who can see your screen?"),
-                        words: String(localized: "Sharing includes other apps and notifications. End the call before opening anything private."))
-            FlightSection {
-                FlightRow(title: "Skydive", note: "OpenAI receives your screen and voice.", icon: "waveform")
-                FlightRow(title: "OpenRouter", note: "ElevenLabs receives your voice. Your chosen model provider receives your screen.", icon: "network")
-                FlightRow(title: "Local", note: "Your screen and voice stay on this iPhone.", icon: "iphone")
-            }
-            FlightSection {
-                FlightRow(title: "Korean input", note: "Pasting replaces the clipboard and may sync with your other Apple devices.", icon: "doc.on.clipboard")
-                FlightRow(title: "Diagnostics", note: "Review reports before copying or sharing them. Local AI reports can include what you said.", icon: "doc.text.magnifyingglass")
-                Outside(title: "Mobile Dive privacy information", icon: "hand.raised", link: URL(string: "https://skydiveios.com/privacy")!)
             }
         }
     }

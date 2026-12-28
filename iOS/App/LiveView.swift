@@ -29,6 +29,11 @@ struct LiveView: View {
     @AppStorage(CellularShortcut.nameFormatKey) private var nameFormat = CellularShortcut.NameFormat.standard
     @State private var automaticCall = false
     @State private var showShortcutHelp = false
+    private struct ConsentRequest {
+        let sharing: SoriSharing
+        let fromButton: Bool
+    }
+    @State private var pendingConsent: ConsentRequest?
     private var presentation: SoriCallPresentation {
         SoriCallPresentation(model, setup: setup, micDenied: micDenied)
     }
@@ -91,6 +96,20 @@ struct LiveView: View {
     // In three parts, so that the compiler names a mistake instead of giving up.
     var body: some View {
         routed
+            .alert(SoriBrand.text("화면과 음성을 공유할까요?", "Share your screen and voice?"),
+                   isPresented: Binding(get: { pendingConsent != nil }, set: { if !$0 { pendingConsent = nil } }),
+                   presenting: pendingConsent) { request in
+                Button(SoriBrand.text("동의하고 계속", "Agree and continue")) {
+                    pendingConsent = nil
+                    guard !paused, !guided, canStartCall, UIApplication.shared.isProtectedDataAvailable,
+                          request.sharing == SoriSharing.current(model.brain) else { return }
+                    request.sharing.approve()
+                    if request.fromButton { startFromButton() } else { model.start() }
+                }
+                Button(SoriBrand.text("취소", "Cancel"), role: .cancel) { pendingConsent = nil }
+            } message: { request in
+                Text(verbatim: request.sharing.notice)
+            }
             .preferredColorScheme(SoriTheme.scheme(appearance))
             .onChange(of: model.phase) { before, after in
                 if after == .idle { automaticCall = false }
@@ -126,12 +145,13 @@ struct LiveView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                 cellular.reset()
+                pendingConsent = nil
                 showShortcutHelp = false
             }
             .alert(SoriBrand.text("단축어 연결을 확인해 주세요", "Check the cellular shortcut"), isPresented: $showShortcutHelp) {
                 Button(SoriBrand.text("일반 연결", "Start without shortcut")) {
                     cellular.reset()
-                    if canStartCall && !guided && !paused { model.start() }
+                    if canStartCall && !guided && !paused && consent(fromButton: false) { model.start() }
                 }
                 Button(SoriBrand.text("단축어 이름 확인", "Check shortcut name")) {
                     cellular.reset()
@@ -222,7 +242,10 @@ struct LiveView: View {
                         go: { step in
                             afterSheet = step
                             sheet = nil
-                        }, signOut: model.signOut, close: { sheet = nil })
+                        }, signOut: model.signOut, close: { sheet = nil }, withdraw: {
+                            SoriSharing.revoke()
+                            if model.brain != .phone && !model.checking && model.phase != .idle { model.stop() }
+                        })
                 case .shortcutName: ShortcutNameHelp { sheet = nil }
                 case .help: HelpPage { sheet = nil }
                 case .mind: OnPhonePage { sheet = nil }
@@ -555,13 +578,22 @@ struct LiveView: View {
         return nil
     }
 
+    private func consent(fromButton: Bool) -> Bool {
+        guard pendingConsent == nil else { return false }
+        let sharing = SoriSharing.current(model.brain)
+        if sharing.permitted() { return true }
+        pendingConsent = ConsentRequest(sharing: sharing, fromButton: fromButton)
+        return false
+    }
+
     /// Only the explicit in-app tap launches Shortcuts. Resuming the app,
     /// an incoming intent and a failed handoff never re-enter this method.
     private func startFromButton() {
-        guard !paused, !guided, canStartCall, let id = cellular.begin() else { return }
+        guard !paused, !guided, canStartCall, consent(fromButton: true), let id = cellular.begin() else { return }
         Task { @MainActor in
             let onCell = automaticCellular ? await CellularShortcut.cellularOnly() : false
             let ready = !paused && !guided && canStartCall && UIApplication.shared.isProtectedDataAvailable
+                && SoriSharing.current(model.brain).permitted()
             switch cellular.route(id, enabled: automaticCellular, cellular: onCell, ready: ready, format: nameFormat) {
             case .ignore: return
             case .direct: model.start()
@@ -600,6 +632,7 @@ struct LiveView: View {
             guard idle, !guided, !paused, canStartCall, app.isProtectedDataAvailable, app.applicationState == .active
                 else { cellular.failed(id); return }
             guard cellular.accept(id) else { return }
+            guard consent(fromButton: false) else { return }
             automaticCall = true
             model.start()
             if model.phase == .idle { automaticCall = false }
@@ -616,7 +649,7 @@ struct LiveView: View {
         for _ in 0..<50 where !(model.phase == .idle && UIApplication.shared.applicationState == .active) {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
-        guard !guided, idle, page == nil, !showTest else { return }
+        guard !guided, idle, page == nil, !showTest, !paused, consent(fromButton: false) else { return }
         model.start()
     }
 

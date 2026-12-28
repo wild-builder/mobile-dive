@@ -4,6 +4,7 @@ Checks the built product, including unsigned development archives. Does not
 replace Tests/Flight/archive.py for release signing and entitlements.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -19,6 +20,8 @@ def plist(path):
 
 
 def check(archive):
+    if not __debug__:
+        raise SystemExit("Run without Python optimization to check the archive.")
     identifier = os.getenv("WB_BUNDLE_ID") or subprocess.check_output(
         ["git", "config", "--local", "--get", "wildbuilder.bundleid"], cwd=ROOT, text=True
     ).strip()
@@ -34,6 +37,18 @@ def check(archive):
     assert set(base.rglob("*.appex")) == set(products) - {base}
     assert not list(base.rglob("*.mobiledevicepairing"))
     assert not list(base.rglob("*.xctest"))
+    assert not list(base.rglob("*.dmg"))
+    if int(build) >= 71:
+        policy = (base / "SoriPrivacy.json").read_bytes()
+        assert policy == (ROOT / "iOS/App/SoriPrivacy.json").read_bytes()
+        rows = json.loads(policy)
+        assert rows and all(isinstance(row[language],list) and len(row[language]) == 2 and
+                            all(str(part).strip() for part in row[language])
+                            for row in rows for language in ("ko", "en"))
+        binary = (base / "MobileDive").read_bytes()
+        assert b"/AccessibilityAudit.framework/Support/axauditd" not in binary
+        assert b"flight_context_heal" not in binary
+        assert b"sori.sharing.v1" in binary or b"privacy.revoke" in binary or "공유 동의 철회".encode() in binary
     for path, (suffix, english, korean) in products.items():
         info = plist(path / "Info.plist")
         assert info["CFBundleIdentifier"] == identifier + suffix

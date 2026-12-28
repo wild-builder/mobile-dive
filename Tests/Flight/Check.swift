@@ -247,6 +247,7 @@ import XCTest
         button(app,"flight.start")
         capture(app,"ready")
         button(app,"flight.start").tap()
+        button(app, "Agree and continue").tap()
         visible(app,"Share your screen")
         capture(app,"sharing")
         let settings = app.buttons["flight.settings"].firstMatch
@@ -261,6 +262,7 @@ import XCTest
                        "--test-cellular","--test-shortcut-return","-AppleLanguages","(ko)","-AppleLocale","ko_KR")
         defer { app.terminate() }
         button(app, "flight.start").tap()
+        button(app, "동의하고 계속").tap()
         visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.start")
@@ -296,6 +298,7 @@ import XCTest
         let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular")
         defer { app.terminate() }
         button(app, "flight.start").tap()
+        button(app, "Agree and continue").tap()
         visible(app, "Check the cellular shortcut")
         XCTAssertFalse(app.buttons["flight.stop"].exists)
         button(app, "Start without shortcut").tap()
@@ -311,6 +314,7 @@ import XCTest
                        "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
         defer { app.terminate() }
         button(app, "flight.start").tap()
+        button(app, "동의하고 계속").tap()
         button(app, "단축어 이름 확인").tap()
         XCTAssertTrue(app.navigationBars["단축어 연결"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["settings.installCellularShortcut"].firstMatch.isEnabled)
@@ -340,6 +344,37 @@ import XCTest
         XCTAssertEqual(preference.value as? String, "0")
     }
 
+    func testSharingConsentAndWithdrawal() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.start").tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.contains { $0.label.contains("OpenAI") })
+        capture(app, "sharing-consent")
+        button(app, "취소").tap()
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
+        button(app, "flight.start").tap()
+        button(app, "동의하고 계속").tap()
+        visible(app, "화면 공유를 승인해 주세요")
+        button(app, "flight.stop").tap()
+        button(app, "flight.start").tap()
+        visible(app, "화면 공유를 승인해 주세요")
+        button(app, "flight.stop").tap()
+        button(app, "flight.settings").tap()
+        button(app, "settings.privacy").tap()
+        visible(app, "소리다이브 개인정보 처리방침")
+        visible(app, "Wild Builder · 2026년 12월 29일")
+        capture(app, "sharing-policy")
+        button(app, "privacy.revoke").tap()
+        XCTAssertFalse(app.buttons["privacy.revoke"].exists)
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        button(app, "flight.done").tap()
+        button(app, "flight.start").tap()
+        button(app, "취소").tap()
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
+    }
+
     func testKoreanLaunchAndPrivacy() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
@@ -352,6 +387,7 @@ import XCTest
         XCTAssertTrue(start.label.contains("통화 시작"))
         capture(app, "korean-ready")
         start.tap()
+        button(app, "동의하고 계속").tap()
         visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.settings").tap()

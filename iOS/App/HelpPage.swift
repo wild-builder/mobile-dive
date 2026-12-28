@@ -142,6 +142,10 @@ struct StartWayPage: View {
             FlightTitle(title: way.title)
             FlightSteps(steps: way.steps)
             Text(way.note).foregroundStyle(FlightPalette.detail).lineSpacing(3)
+            Text(verbatim: SoriBrand.text(
+                "외부 AI를 처음 쓰거나 동의를 철회한 경우 소리다이브 앱에서 통화 시작을 눌러 공유 대상을 먼저 확인하세요.",
+                "Before first use of an external AI or after withdrawing consent, tap Start a Call in SoriDive to review who receives your data."))
+                .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(3)
             Text("Finish setup first. Unlock your iPhone and approve screen and microphone sharing for every call.")
                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(3)
         }

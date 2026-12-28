@@ -1,4 +1,4 @@
-// Modified by Wild Builder for Korean input and its regression tests.
+// Modified by Wild Builder for Korean input and connection recovery.
 import CoreGraphics
 import Foundation
 
@@ -164,15 +164,6 @@ final class FlightDriver:@unchecked Sendable {
             guard !stopped,context != nil else {return nil}
             resetReader()
             return read(1800)
-        }
-    }
-    /// iOS's helper hangs. A new one answers within a second.
-    func heal() async -> Bool {
-        await run(on:looks) { [self] in
-            guard !stopped,context != nil,let device=link.device else {return false}
-            let ended=flight_context_heal(device)
-            resetReader()
-            return ended
         }
     }
     /// The names of the controls in front. Only the AI on this phone asks.

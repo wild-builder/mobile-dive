@@ -19,11 +19,15 @@ enum MindLog {
     /// Only what the build `heading` did, once it made a call. What older ones
     /// did filled the whole report.
     static func recent(_ log: String, _ heading: String) -> String {
-        let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
+        // Builds through 70 wrote storage readings to this persistent log.
+        // Exclude them even on the first launch after an in-place upgrade.
+        let lines = log.split(separator: "\n", omittingEmptySubsequences: false).filter {
+            !$0.contains(" GB free") && !$0.contains(" GB on this iPhone, then try again.")
+        }
         func names(_ line: Substring) -> Bool { line.contains("=== \(open) ·") || line.contains("=== \(opened) ·") }
         let old = lines.lastIndex { names($0) && !$0.contains(heading) }.map { $0 + 1 } ?? 0
         guard lines[old...].contains(where: { $0.contains("=== \(open) ·") && $0.contains(heading) }), let first = lines[old...].firstIndex(where: names),
-              let end = lines[..<first].lastIndex(where: { $0.contains("=== \(shut)") }) else { return log }
+              let end = lines[..<first].lastIndex(where: { $0.contains("=== \(shut)") }) else { return lines.joined(separator: "\n") }
         return "(Older builds left out: \(end + 1) lines.)\n" + lines[(end + 1)...].joined(separator: "\n")
     }
 
@@ -94,14 +98,13 @@ enum MindLog {
 
     static func text(_ fault: FlightFault? = nil, connection: String = "") -> String {
         UIDevice.current.isBatteryMonitoringEnabled = true
-        let disk = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
         let state = UIDevice.current.batteryState, battery = Int((UIDevice.current.batteryLevel * 100).rounded())
         var head = [
             "MOBILE DIVE DEBUG REPORT",
             FlightReport.heading(fault), FlightReport.device,
             "Made: \(Date().formatted(.iso8601))",
             "AI: \(Brain.chosen.title). \(PhoneMind.shared.facts)",
-            "Now: \(MindLog.vitals()), battery \(battery)% \(state == .charging || state == .full ? "charging" : "not charging"), \((disk ?? 0) / 1_000_000_000) GB free storage, \(ProcessInfo.processInfo.physicalMemory / 1_000_000_000) GB memory in all",
+            "Now: \(MindLog.vitals()), battery \(battery)% \(state == .charging || state == .full ? "charging" : "not charging"), \(ProcessInfo.processInfo.physicalMemory / 1_000_000_000) GB memory in all",
             "Speech: \(Locale.current.identifier), keyboard \(TypingLayout.current.id), speaks replies \(SpeechChoice.aloud ? "yes" : "no")",
         ]
         if let fault {

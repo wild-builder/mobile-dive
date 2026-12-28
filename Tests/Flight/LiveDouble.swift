@@ -42,7 +42,7 @@ struct SelfCheckView: View {
         case "help": HelpPage {}
         case "router": RouterPage(connect: {}, paste: { _ in nil }, close: {})
         case "settings", "settings-new":
-            SettingsPage(paired: kind == "settings", signedIn: kind == "settings", canSignIn: false, brain: .skydive, use: { _ in }, go: { _ in }, signOut: {}, close: {})
+            SettingsPage(paired: kind == "settings", signedIn: kind == "settings", canSignIn: false, brain: .skydive, use: { _ in }, go: { _ in }, signOut: {}, close: {}, withdraw: { SoriSharing.revoke() })
         default:
             NavigationStack(path: .constant([kind])) { Color.clear.navigationDestination(for: String.self) { _ in inner } }
                 .foregroundStyle(FlightPalette.ink).tint(FlightPalette.ink)

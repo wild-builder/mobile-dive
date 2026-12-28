@@ -116,6 +116,13 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Controls, App/CallControl.swift, App/CallStage.swift, App/SoriBrand.swift, App/SoriTheme.swift, App/Localizable.xcstrings]
+    # This extension only shares call status. Use an explicit Controls profile
+    # with the host's App ID prefix, never the host's credentials group.
+    entitlements:
+      path: DiveControls.entitlements
+      properties:
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
     info:
       path: ControlsInfo.plist
       properties:

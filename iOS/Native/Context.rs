@@ -1,3 +1,4 @@
+//! Modified by Wild Builder to keep recovery within the app's own connection.
 //! Keep the PID binding local to this connection. No page content,
 //! app catalog, labels, or field values are needed to detect app switches.
 //! Names of controls are read only when asked for, by the AI on this phone.
@@ -5,7 +6,7 @@
 //! delay a tap. Inputs and lookups run side by side.
 use super::{c_string, find_touchscreen, quoted, with_room, AdapterHandle, Link, RRDevice, Stop};
 use ictl_ax::{tree::trait_bit, ObjectRef, Session};
-use idevice::{core_device::{AppServiceClient, IndigoHidClient, UniversalHidServiceClient}, ReadWrite, RsdService as _};
+use idevice::{core_device::{IndigoHidClient, UniversalHidServiceClient}, ReadWrite, RsdService as _};
 use std::{ffi::c_char, sync::Mutex, time::{Duration, Instant}};
 
 type Ax = Session<Box<dyn ReadWrite>>;
@@ -139,21 +140,6 @@ pub unsafe extern "C" fn flight_context_read(ctx:*mut FlightContext,dev:*mut RRD
 #[no_mangle]
 pub unsafe extern "C" fn flight_context_names(ctx:*mut FlightContext,dev:*mut RRDevice,ms:u32)->*mut c_char{
     unsafe{fetch(ctx,dev,ms,true)}
-}
-/// iOS's helper that knows the app in front can hang until it is started
-/// again. Ends it. iOS starts a new one with the next question, on the same
-/// port. False when it wasn't found or didn't end.
-/// # Safety
-/// The device is live.
-#[no_mangle]
-pub unsafe extern "C" fn flight_context_heal(dev:*mut RRDevice)->bool{
-    let Some(device)=(unsafe{dev.as_ref()}) else {return false};
-    super::flight_names::ask(device,4000,|mut handle,mut handshake| async move {
-        let mut apps=AppServiceClient::connect_rsd(&mut handle,&mut handshake).await.ok()?;
-        let helper=apps.list_processes().await.ok()?.into_iter().find(|p|p.executable_url.as_ref().is_some_and(|url|url.relative.ends_with("/AccessibilityAudit.framework/Support/axauditd")))?;
-        apps.send_signal(helper.pid,9).await.ok()?;
-        Some(())
-    }).is_some()
 }
 
 /// Opens the touch and key channels before the first action needs them. Sends
