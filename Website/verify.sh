@@ -13,17 +13,23 @@ class Check(HTMLParser):
     if v=='/': continue
     p=root/v[1:]
     assert p.is_file() or p.with_suffix('.html').is_file(),v
-for f in ('privacy','index'):
+for f in ('privacy','index','waitlist'):
  text=(root/(f+'.html')).read_text()
  Check().feed(text)
  assert not re.search(r'Mac app|\.dmg|\.zip|Dive Flight|Tailscale',text,re.I)
-assert 'https://testflight.apple.com/join/v1aUvTQM' in (root/'index.html').read_text()
+ assert not re.search(r'testflight[.]apple[.]com|itms-beta:',text,re.I)
+ if f != 'waitlist':
+  assert text.count('href="/waitlist">Get the beta</a>') == (3 if f == 'index' else 1)
+assert 'name="news" checked' in (root/'waitlist.html').read_text()
+assert 'https://x.com/pallavmac' in (root/'waitlist.html').read_text()
+assert not any('testflight.apple.com' in p.read_text().lower() for p in root.glob('*.js'))
 assert re.search(r'og:image" content="https://skydiveios.com/([^"]+)"',(root/'index.html').read_text()).group(1) in [p.name for p in root.iterdir()]
 # The content security policy blocks both of these.
-assert not any(re.search(r'<style|\sstyle=|<script(?! defer src="/site.js")',(root/(f+'.html')).read_text()) for f in ('privacy','index'))
+assert not any(re.search(r'<style|\sstyle=|<script(?! (?:defer src="/site[.]js"|type="module" src="/(?:waitlist|measurement)[.]js"))',(root/(f+'.html')).read_text()) for f in ('privacy','index','waitlist'))
 assert sum(p.stat().st_size for p in root.iterdir() if p.suffix in ('.webp','.png','.css','.js','.woff2'))<700_000
 assert json.load(open('firebase.json'))['hosting']['public']=='public'
 PY
+node --test tests/waitlist.mjs tests/measurement.mjs
 # Preserve the signed feed for people still on the old release.
 cd public/updates
 read -r sha file < ../../legacy.sha256
