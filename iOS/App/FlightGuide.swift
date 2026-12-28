@@ -14,6 +14,7 @@ struct FlightGuide: View {
     let more: () -> Void
     private let mind = PhoneMind.shared
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @AppStorage("sori.animations") private var animations = true
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.scenePhase) private var scene
     @State private var showingDetails = false
@@ -39,56 +40,56 @@ struct FlightGuide: View {
     }
     private var page: Page {
         if device.pairing && device.listed {
-            return Page(title: "Approve in Settings", steps: Pairing.steps, now: nil)
+            return Page(title: String(localized: "Approve in Settings"), steps: Pairing.steps, now: nil)
         }
-        if device.pairing || device.busy { return Page(title: device.title, words: device.info) }
-        if let fault { return Page(title: fault.title, words: fault.message, steps: fault.steps) }
+        if device.pairing || device.busy { return Page(title: SoriBrand.localized(device.title), words: SoriBrand.localized(device.info)) }
+        if let fault { return Page(title: SoriFault.title(fault), words: SoriFault.message(fault), steps: SoriFault.steps(fault)) }
         if repair && !busy {
-            return Page(title: "Pair this iPhone again", words: "iOS no longer accepts the saved pairing. You stay signed in.", steps: ["Tap **Pair again**."] + Pairing.steps)
+            return Page(title: String(localized: "Pair this iPhone again"), words: String(localized: "iOS no longer accepts the saved pairing. You stay signed in."), steps: [String(localized: "Tap **Pair again**.")] + Pairing.steps)
         }
-        if model.signingIn { return Page(title: "Finish signing in", words: "Approve in the browser, then come back here.") }
-        if model.supportStep.busy { return Page(title: "Preparing your iPhone", words: "Keep Mobile Dive open. This happens once.") }
+        if model.signingIn { return Page(title: String(localized: "Finish signing in"), words: String(localized: "Approve in the browser, then come back here.")) }
+        if model.supportStep.busy { return Page(title: String(localized: "Preparing your iPhone"), words: String(localized: "Keep SoriDive open. This happens once.")) }
         if busy {
             if !model.todo.isEmpty {
                 // The last step always turns the network on again.
                 let online = model.todoNow == model.todo.count - 1
-                return Page(title: online ? "Go back online" : "Go offline for a moment", words: online ? "" : "iOS can’t open its controls on cellular alone.", steps: model.todo, now: model.todoNow)
+                return Page(title: online ? String(localized: "Go back online") : String(localized: "Go offline for a moment"), words: online ? "" : String(localized: "iOS can’t open its controls on cellular alone."), steps: model.todo.map(SoriBrand.localized), now: model.todoNow)
             }
-            return Page(title: "Checking your iPhone", words: "If iOS asks to add a VPN, tap Allow and enter your passcode.", note: model.status)
+            return Page(title: String(localized: "Checking your iPhone"), words: String(localized: "If iOS asks to add a VPN, tap Allow and enter your passcode."), note: SoriBrand.localized(model.status))
         }
         if fresh {
-            return Page(title: device.title.isEmpty ? "Your iPhone,\nby voice" : device.title,
-                words: device.info.isEmpty ? "Say what you need. Skydive opens apps, taps and types for you." : device.info,
-                steps: ["**Pair.** Approve Mobile Dive in Settings.", "**Check.** Make sure it can tap and type.", "**Connect.** Sign in with ChatGPT."], now: 0,
-                note: "You need Wi-Fi. The pairing stays on this iPhone.")
+            return Page(title: device.title.isEmpty ? String(localized: "Your iPhone,\nby voice") : SoriBrand.localized(device.title),
+                words: device.info.isEmpty ? String(localized: "Say what you need. Skydive opens apps, taps and types for you.") : SoriBrand.localized(device.info),
+                steps: [String(localized: "**Pair.** Approve SoriDive in Settings."), String(localized: "**Check.** Make sure it can tap and type."), String(localized: "**Connect.** Sign in with ChatGPT.")], now: 0,
+                note: String(localized: "You need Wi-Fi. The pairing stays on this iPhone."))
         }
         if offer {
-            return Page(title: "One small download", words: "Apple’s control files let Skydive tap, type and switch apps. iOS needs them once.",
-                note: "20.5 MB from GitHub or jsDelivr. Apple gets device details to approve them.")
+            return Page(title: String(localized: "One small download"), words: String(localized: "Apple’s control files let Skydive tap, type and switch apps. iOS needs them once."),
+                note: String(localized: "20.5 MB from GitHub or jsDelivr. Apple gets device details to approve them."))
         }
-        if complete { return Page(title: "You’re all set", words: "Start a call, share your screen and say what you need.", note: "iOS asks for your screen and microphone every time.") }
+        if complete { return Page(title: String(localized: "You’re all set"), words: String(localized: "Start a call, share your screen and say what you need."), note: String(localized: "iOS asks for your screen and microphone every time.")) }
         if verified {
             if model.brain == .phone { return local }
             return model.brain.routed
-                ? Page(title: "Connect OpenRouter", words: "Your iPhone is ready. Connect the account that runs your own models.")
-                : Page(title: "Connect ChatGPT", words: "Your iPhone is ready. Skydive comes with ChatGPT Pro and Business Premium. Plus has a limited trial.",
-                    note: "Independent app. Sign-in may say Codex.")
+                ? Page(title: String(localized: "Connect OpenRouter"), words: String(localized: "Your iPhone is ready. Connect the account that runs your own models."))
+                : Page(title: String(localized: "Connect ChatGPT"), words: String(localized: "Your iPhone is ready. Use a ChatGPT account with Skydive access."),
+                    note: String(localized: "Independent app. Sign-in may say Codex."))
         }
-        return Page(title: "Check your iPhone", words: "Make sure Skydive can tap and type here.",
-            steps: ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
-            note: "The local VPN may disconnect yours. Setup may download 20.5 MB and send device details to Apple.")
+        return Page(title: String(localized: "Check your iPhone"), words: String(localized: "Make sure Skydive can tap and type here."),
+            steps: [String(localized: "Tap **Check connection**."), String(localized: "If iOS asks to add a VPN, tap **Allow** and enter your passcode."), String(localized: "Keep SoriDive open until it’s done.")],
+            note: String(localized: "The local VPN may disconnect yours. Setup may download 20.5 MB and send device details to Apple."))
     }
 
     /// Everything about getting the AI on this iPhone, on the page itself.
     private var local: Page {
-        let wait = mind.held ? "This happens once. You can use other apps meanwhile." : "This happens once. Keep Mobile Dive open."
+        let wait = mind.held ? String(localized: "This happens once. You can use other apps meanwhile.") : String(localized: "This happens once. Keep SoriDive open.")
         return switch mind.state {
-        case .downloading: Page(title: "Downloading the AI", words: wait)
-        case .preparing: Page(title: "Fitting it to your iPhone", words: wait)
-        case .failed(let why): Page(title: mind.jammed ? "The AI didn’t open" : "That didn’t work", words: why)
+        case .downloading: Page(title: String(localized: "Downloading the AI"), words: wait)
+        case .preparing: Page(title: String(localized: "Fitting it to your iPhone"), words: wait)
+        case .failed(let why): Page(title: mind.jammed ? String(localized: "The AI didn’t open") : String(localized: "That didn’t work"), words: localFailure(why))
         default: PhoneMind.here
-            ? Page(title: "Set up the AI", words: "iOS fits it to this iPhone, once. It takes about \(PhoneMind.minutes) minutes.")
-            : Page(title: "Get the AI", words: "\(PhoneMind.size) GB from GitHub, best on Wi-Fi. Then about \(PhoneMind.minutes) minutes of setup, once.")
+            ? Page(title: String(localized: "Set up the AI"), words: String(localized: "iOS fits it to this iPhone, once. It takes about \(PhoneMind.minutes) minutes."))
+            : Page(title: String(localized: "Get the AI"), words: String(localized: "\(PhoneMind.size) GB from GitHub, best on Wi-Fi. Then about \(PhoneMind.minutes) minutes of setup, once."))
         }
     }
     private var fetching: Bool { verified && model.brain == .phone && !model.signedIn }
@@ -96,13 +97,13 @@ struct FlightGuide: View {
     var body: some View {
         let page = page
         VStack(spacing: 0) {
-            SetupBar(step: step, finished: complete).padding(.horizontal, 24).padding(.top, 14)
+            SetupBar(step: step, finished: complete, alternative: model.brain.own).padding(.horizontal, 24).padding(.top, 14)
             Group {
                 if fresh || complete {
                     // The first and the last page. Without the room they scroll.
                     ViewThatFits(in: .vertical) {
-                        hero(page, cloud: 180)
-                        hero(page, cloud: 104)
+                        hero(page, waveHeight: 160)
+                        hero(page, waveHeight: 104)
                         ScrollView { hero(page) }.scrollBounceBehavior(.basedOnSize).fadesBelow()
                     }
                     .frame(maxHeight: .infinity)
@@ -120,7 +121,7 @@ struct FlightGuide: View {
             }
             .frame(maxWidth: 480).padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 14)
         }
-        .animation(reduced ? nil : .smooth(duration: 0.3), value: page.title)
+        .animation(reduced || !animations ? nil : .smooth(duration: 0.3), value: page.title)
         .sheet(
             isPresented: $showingDetails,
             onDismiss: {
@@ -145,19 +146,19 @@ struct FlightGuide: View {
         }
     }
 
-    private func hero(_ page: Page, cloud: CGFloat? = nil) -> some View {
+    private func hero(_ page: Page, waveHeight: CGFloat? = nil) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let cloud {
+            if let waveHeight {
                 Spacer(minLength: 20)
-                FlightCloud(symbol: complete ? "checkmark" : nil, paused: true).modifier(FlightBob(on: scene == .active))
-                    .frame(width: cloud, height: cloud).frame(maxWidth: .infinity)
+                SoriWave(paused: scene != .active || !animations, symbol: complete ? "checkmark" : nil)
+                    .frame(maxWidth: .infinity).frame(height: waveHeight)
                 Spacer(minLength: 0)
             }
             details(page)
         }
     }
     private func details(_ page: Page) -> some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 23) {
             FlightTitle(title: page.title, words: page.words)
             if let progress = model.supportStep.progress { preparing(model.checked ? 1 : progress) }
             if fetching { MindProgress() }
@@ -169,21 +170,33 @@ struct FlightGuide: View {
             if type.isAccessibilitySize { footer(page.note) }
         }
         .frame(maxWidth: 520).frame(maxWidth: .infinity)
-        .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 20)
+        .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 20)
     }
+    private var setupStatus: String {
+        switch model.supportStep {
+        case .idle, .offer: ""
+        case .checking: String(localized: "Looking at what’s installed")
+        case .downloading(let part): String(localized: "Downloading, \(min(100, max(0, part)))%")
+        case .connecting: String(localized: "Connecting to this iPhone")
+        case .signing: String(localized: "Asking Apple to approve")
+        case .installing: String(localized: "Installing")
+        case .verifying: String(localized: "Checking that it works")
+        }
+    }
+
     private func preparing(_ value: Double) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ProgressView(value: value).progressViewStyle(SetupTrack())
                 .accessibilityLabel("Setup progress").accessibilityIdentifier("flight.preparation.progress")
-                .animation(reduced ? nil : .easeOut(duration: 0.23), value: value)
-            Text(model.supportStep.words).font(.subheadline).foregroundStyle(FlightPalette.detail)
+                .animation(reduced || !animations ? nil : .easeOut(duration: 0.23), value: value)
+            Text(setupStatus).font(.subheadline).foregroundStyle(FlightPalette.detail)
                 .contentTransition(.opacity)
         }
     }
     private func waiting(_ page: Page) -> some View {
         HStack(spacing: 10) {
             ProgressView().tint(FlightPalette.detail)
-            Text(device.listed ? "Waiting for your approval" : page.note.isEmpty ? "One moment" : page.note)
+            Text(device.listed ? String(localized: "Waiting for your approval") : page.note.isEmpty ? String(localized: "One moment") : page.note)
         }
         .font(.subheadline).foregroundStyle(FlightPalette.detail).padding(.bottom, 8).accessibilityElement(children: .combine)
     }
@@ -294,11 +307,11 @@ struct FlightGuide: View {
     }
 }
 
-/// Everything about approving Mobile Dive in Settings, for setup and Help.
+/// Everything about approving SoriDive in Settings, for setup and Help.
 enum Pairing {
-    static let steps = ["Open **Settings › Privacy & Security**.", "At the bottom, tap **Developer Mode**.", "Choose **Mobile Dive** and approve."]
-    static let missing = "Wait 10 seconds with Mobile Dive open. Then close Settings from the app switcher and open it again."
-    static let restart = "Restart, unlock and tap **Turn On**. Then open Mobile Dive and pair again."
+    static let steps = [String(localized: "Open **Settings › Privacy & Security**."), String(localized: "At the bottom, tap **Developer Mode**."), String(localized: "Choose **SoriDive** and approve.")]
+    static let missing = String(localized: "Wait 10 seconds with SoriDive open. Then close Settings from the app switcher and open it again.")
+    static let restart = String(localized: "Restart, unlock and tap **Turn On**. Then open SoriDive and pair again.")
 
     struct Help: View {
         var body: some View {
@@ -322,13 +335,36 @@ enum Pairing {
 private struct SetupBar: View {
     let step: Int
     let finished: Bool
+    let alternative: Bool
+
+    private var milestone: LocalizedStringKey {
+        if finished { return "Setup complete" }
+        switch step {
+        case 1: return "Device pairing"
+        case 2: return "Control check"
+        default: return alternative ? "AI setup" : "ChatGPT account"
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(1...3, id: \.self) { index in
-                Capsule().fill(finished || index <= step ? FlightPalette.ink : FlightPalette.line).frame(height: 3)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(milestone).font(.subheadline.weight(.semibold)).foregroundStyle(FlightPalette.accent)
+                Spacer(minLength: 0)
+                if finished {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(FlightPalette.good)
+                } else {
+                    Text(verbatim: "\(step) / 3").font(.subheadline.monospacedDigit()).foregroundStyle(FlightPalette.detail)
+                }
+            }
+            HStack(spacing: 5) {
+                ForEach(1...3, id: \.self) { index in
+                    Capsule().fill(finished || index <= step ? FlightPalette.accent : FlightPalette.line).frame(height: 4)
+                }
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(finished ? "Setup complete" : "Step \(step) of 3")
+        .accessibilityElement(children: .ignore).accessibilityLabel(Text(milestone))
+        .accessibilityValue(finished ? Text(verbatim: "") : Text("Step \(step) of 3"))
     }
 }
 
@@ -338,7 +374,7 @@ struct SetupTrack: ProgressViewStyle {
         Capsule().fill(FlightPalette.line)
             .overlay(alignment: .leading) {
                 GeometryReader { track in
-                    Capsule().fill(FlightPalette.ink).frame(width: track.size.width * (configuration.fractionCompleted ?? 0))
+                    Capsule().fill(FlightPalette.accent).frame(width: track.size.width * (configuration.fractionCompleted ?? 0))
                 }
             }
             .frame(height: 6)

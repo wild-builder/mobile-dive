@@ -66,7 +66,7 @@ private struct MixSections: View {
     }
     /// What the choices above did for its owner, in numbers only.
     private func words(_ tally: RouterTally) -> String {
-        ["\(tally.requests) \(tally.requests == 1 ? "request" : "requests")", tally.each.map { ModelPrice.seconds($0) + " a step" }, ModelPrice.words(tally.dollars * 100)]
+        [SoriBrand.text("요청 \(tally.requests)회", "\(tally.requests) \(tally.requests == 1 ? "request" : "requests")"), tally.each.map { SoriBrand.text("단계당 \(ModelPrice.seconds($0))", ModelPrice.seconds($0) + " a step") }, ModelPrice.words(tally.dollars * 100)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -89,14 +89,14 @@ private struct Tradeoff: View {
                 } maximumValueLabel: {
                     Image(systemName: "scope")
                 }
-                .tint(FlightPalette.ink).opacity(setup.preset == nil ? 0.45 : 1).accessibilityIdentifier("ai.tradeoff")
+                .tint(FlightPalette.accent).opacity(setup.preset == nil ? 0.45 : 1).accessibilityIdentifier("ai.tradeoff")
                 .accessibilityValue(Text(title))
                 HStack { Text("Faster"); Spacer(); Text("More accurate") }.font(.caption).foregroundStyle(FlightPalette.detail)
             }
             if setup.hands.passed != nil {
                 HStack(alignment: .top, spacing: 10) {
                     Fact(value: setup.hands.pace.map(ModelPrice.seconds), label: "a step")
-                    Fact(value: setup.hands.passed.map { "\($0) of \(RouterModel.trials)" }, label: "tests passed")
+                    Fact(value: setup.hands.passed.map { "\($0) / \(RouterModel.trials)" }, label: "tests passed")
                     Fact(value: setup.hands.each.map(ModelPrice.words), label: "a request")
                 }
             }
@@ -124,9 +124,12 @@ private struct Fact: View {
 }
 enum ModelPrice {
     static func words(_ cents: Double) -> String {
-        cents < 1 ? "under 1¢" : cents < 100 ? "\(Int(cents.rounded()))¢" : (cents / 100).formatted(.currency(code: "USD"))
+        cents < 1 ? String(localized: "under 1¢") : cents < 100 ? "\(Int(cents.rounded()))¢" : (cents / 100).formatted(.currency(code: "USD"))
     }
-    static func seconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(1)))) s" }
+    static func seconds(_ value: Double) -> String {
+        let seconds = value.formatted(.number.precision(.fractionLength(1)))
+        return SoriBrand.text("\(seconds)초", "\(seconds) s")
+    }
 }
 private extension RouterModel {
     var each: Double? { cents.map { $0 / 10 } }
@@ -168,7 +171,7 @@ private struct HandsPage: View {
             }
             FlightSection(title: "Everything else on OpenRouter", footer: "Not tested by us. Some will miss.", inset: 18) {
                 if found.isEmpty {
-                    Text(failed ? "Couldn’t load the list. Check your connection." : others.isEmpty ? "Loading…" : "No match.")
+                    Text(failed ? String(localized: "Couldn’t load the list. Check your connection.") : others.isEmpty ? String(localized: "Loading…") : String(localized: "No match."))
                         .font(.subheadline).foregroundStyle(FlightPalette.detail).padding(18).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(found.prefix(query.isEmpty ? 12 : 40)) { model in row(model) }
@@ -185,8 +188,8 @@ private struct HandsPage: View {
         Pick(title: "\(model.name)", note: "\(facts(model))", chosen: model.id == hands.id) { hands = model }
     }
     private func facts(_ model: RouterModel) -> String {
-        [model.maker, model.pace.map(ModelPrice.seconds), model.passed.map { "\($0) of \(RouterModel.trials)" },
-         model.each.map { (model.pace == nil && $0 >= 1 ? "about " : "") + ModelPrice.words($0) }]
+        [model.maker, model.pace.map(ModelPrice.seconds), model.passed.map { "\($0) / \(RouterModel.trials)" },
+         model.each.map { (model.pace == nil && $0 >= 1 ? String(localized: "about ") : "") + ModelPrice.words($0) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -204,7 +207,7 @@ private struct Pick: View {
                     Text(note).font(.footnote).foregroundStyle(FlightPalette.detail)
                 }
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                if chosen { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
+                if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(FlightPalette.accent) }
             }
             .padding(.horizontal, 18).padding(.vertical, 13).contentShape(Rectangle())
         }

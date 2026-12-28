@@ -33,63 +33,159 @@ struct SettingsPage: View {
     private var muted: Bool { microphone == .denied }
     private var silent: Bool { !unknown && alerts != .authorized }
 
+    @AppStorage("sori.appearance") private var appearance = "system"
+    @AppStorage("sori.animations") private var animations = true
+
     var body: some View {
         FlightPage(title: "Settings", large: true, close: close) {
-            // Only what still needs the owner. Usually nothing.
-            if !paired || !signedIn || muted || silent {
-                FlightSection(title: "To do") {
-                    if !paired { Fix(title: "Pair this iPhone", icon: "iphone", id: "settings.pair") { go(.pair) } }
-                    if !signedIn { Fix(title: "\(brain.missing)", icon: brain == .phone ? "iphone" : "person", id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) } }
-                    if muted { Fix(title: "Turn on the microphone", icon: "mic", leaves: true, id: "settings.mic", action: AppSettings.open) }
-                    if silent {
-                        Fix(title: "Turn on notifications", note: "So \(brain.name) can ask you things", icon: "bell", leaves: true, id: "notifications",
-                            action: AppSettings.notifications)
+            pending
+            account
+            speech
+            FlightSection(title: "Connection") {
+                NavigationLink { ConnectionPage(paired: paired, go: go) } label: {
+                    FlightRow(title: "iPhone and VPN", icon: "antenna.radiowaves.left.and.right") {
+                        RowArrow(value: paired ? "Paired" : "Not paired")
                     }
                 }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
             }
-            FlightSection {
-                NavigationLink { YourAIPage(brain: brain, use: use) } label: {
-                    FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
-                }
-                .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
-                KeyboardChoice()
-                Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
-                if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
-            }
-            .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
-            FlightSection(title: "Start from any app") {
+            FlightSection(title: "Quick start") {
                 ForEach(StartWay.allCases) { way in
                     NavigationLink { StartWayPage(way: way) } label: { FlightRow(title: way.name, icon: way.icon) { RowArrow() } }
                         .buttonStyle(RowButton()).accessibilityIdentifier("flight.start." + way.rawValue)
                 }
             }
-            FlightSection(title: "Help") {
-                NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
-                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
-                Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
-            }
-            FlightSection(title: "About") {
-                Outside(title: "Privacy", icon: "hand.raised", link: URL(string: "https://skydiveios.com/privacy")!)
-                Outside(title: "GitHub", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
-                Outside(title: "@pallavmac on X", icon: "at", link: Maker.x)
-                Outside(title: "Buy me a coffee", icon: "cup.and.saucer", link: Maker.coffee)
-            }
-            if signedIn, brain != .phone {
-                FlightSection {
-                    Button { leaving = true } label: { FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right") }
-                        .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                        .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive, action: signOut)
-                        }
+            FlightSection(title: "Appearance") {
+                FlightRow(title: "Theme", icon: "circle.lefthalf.filled") {
+                    Picker("Theme", selection: $appearance) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .labelsHidden().pickerStyle(.menu).tint(FlightPalette.accent).accessibilityIdentifier("settings.appearance")
                 }
+                Switch(title: "Voice animation", icon: "waveform", on: $animations)
+                    .accessibilityIdentifier("settings.animations")
             }
-            Text("Mobile Dive \(Bundle.main.version)\nAn independent app").font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(3)
-                .multilineTextAlignment(.center).frame(maxWidth: .infinity).textSelection(.enabled)
+            FlightSection(title: "Help and about") {
+                NavigationLink { GuideContents() } label: {
+                    FlightRow(title: "Voice commands and help", icon: "questionmark.circle") { RowArrow() }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.help")
+                Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
+                NavigationLink { AboutSoriDive() } label: {
+                    FlightRow(title: "About SoriDive", icon: "info.circle") { RowArrow(value: "\(Bundle.main.version)") }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.about")
+            }
         }
         .task(id: scene) {
             guard scene == .active else { return }
             microphone = AVAudioApplication.shared.recordPermission
             alerts = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    }
+
+    @ViewBuilder private var pending: some View {
+        if !paired || !signedIn || muted || silent {
+            FlightSection(title: "To do") {
+                if !paired { Fix(title: "Pair this iPhone", icon: "iphone", id: "settings.pair") { go(.pair) } }
+                if !signedIn {
+                    Fix(title: brain == .phone ? "Get the AI ready" : "Connect \(brain.account)",
+                        icon: brain == .phone ? "iphone" : "person", id: "account") {
+                        go(canSignIn ? .signIn : paired ? .guide : .pair)
+                    }
+                }
+                if muted { Fix(title: "Turn on the microphone", icon: "mic", leaves: true, id: "settings.mic", action: AppSettings.open) }
+                if silent {
+                    Fix(title: "Turn on notifications", note: "Optional. Receive questions while using another app.",
+                        icon: "bell", leaves: true, id: "notifications", action: AppSettings.notifications)
+                }
+            }
+        }
+    }
+
+    private var account: some View {
+        FlightSection(title: "AI and account") {
+            NavigationLink { YourAIPage(brain: brain, use: use) } label: {
+                FlightRow(title: "Your AI", icon: "sparkles") {
+                    RowArrow(value: brain == .phone ? "Local" : "\(brain.title)")
+                }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
+            if signedIn, brain != .phone {
+                Button { leaving = true } label: {
+                    FlightRow(title: "\(brain.account) account", icon: "person.crop.circle") {
+                        Text("Sign out").font(.subheadline).foregroundStyle(FlightPalette.detail)
+                    }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
+                .confirmationDialog("Sign out of \(brain.account)?", isPresented: $leaving, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive, action: signOut)
+                }
+            }
+        }
+    }
+
+    private var speech: some View {
+        FlightSection(title: "Voice and input") {
+            Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
+            if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
+            NavigationLink { KoreanInputGuide() } label: {
+                FlightRow(title: "Automatic Korean input", icon: "character.cursor.ibeam") { RowArrow() }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("settings.korean")
+            KeyboardChoice()
+        }
+        .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
+    }
+}
+
+private struct AboutSoriDive: View {
+    var body: some View {
+        ChoicePage(title: "About SoriDive") {
+            VStack(spacing: 8) {
+                SoriMark().frame(width: 50, height: 50).foregroundStyle(FlightPalette.accent)
+                Text(verbatim: SoriBrand.name).font(.title.weight(.semibold))
+                Text(verbatim: "Wild Builder · \(Bundle.main.version)").font(.subheadline).foregroundStyle(FlightPalette.detail)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 8)
+            FlightSection(footer: "SoriDive is an independent app from Wild Builder. It is not affiliated with Apple or OpenAI.") {
+                ShareLink(item: Maker.site) {
+                    FlightRow(title: "Share SoriDive", icon: "square.and.arrow.up") { RowArrow(leaves: true) }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("flight.share")
+                Outside(title: "SoriDive on GitHub", icon: "chevron.left.forwardslash.chevron.right", link: Maker.site)
+                NavigationLink { SoriPrivacy() } label: {
+                    FlightRow(title: "Privacy", icon: "hand.raised") { RowArrow() }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.privacy")
+            }
+            FlightSection(title: "Open source and credits", footer: "Based on Mobile Dive by PallavAg. See the original project and licenses for the work behind SoriDive.") {
+                Outside(title: "Mobile Dive · PallavAg", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
+                Outside(title: "Licenses and notices", icon: "doc.text", link: Maker.site.appendingPathComponent("blob/wild/NOTICE"))
+                Outside(title: "@pallavmac on X", icon: "at", link: Maker.x).accessibilityIdentifier("flight.x")
+                Outside(title: "Support the original author", icon: "cup.and.saucer", link: Maker.coffee).accessibilityIdentifier("flight.coffee")
+            }
+        }
+    }
+}
+
+private struct SoriPrivacy: View {
+    var body: some View {
+        ChoicePage(title: "Privacy") {
+            FlightTitle(title: String(localized: "Who can see your screen?"),
+                        words: String(localized: "Sharing includes other apps and notifications. End the call before opening anything private."))
+            FlightSection {
+                FlightRow(title: "Skydive", note: "OpenAI receives your screen and voice.", icon: "waveform")
+                FlightRow(title: "OpenRouter", note: "ElevenLabs receives your voice. Your chosen model provider receives your screen.", icon: "network")
+                FlightRow(title: "Local", note: "Your screen and voice stay on this iPhone.", icon: "iphone")
+            }
+            FlightSection {
+                FlightRow(title: "Korean input", note: "Pasting replaces the clipboard and may sync with your other Apple devices.", icon: "doc.on.clipboard")
+                FlightRow(title: "Diagnostics", note: "Review reports before copying or sharing them. Local AI reports can include what you said.", icon: "doc.text.magnifyingglass")
+                Outside(title: "Mobile Dive privacy information", icon: "hand.raised", link: URL(string: "https://skydiveios.com/privacy")!)
+            }
         }
     }
 }
@@ -134,7 +230,7 @@ struct ConnectionPage: View {
                         .confirmationDialog("Remove the pairing and local VPN?", isPresented: $removing, titleVisibility: .visible) {
                             Button("Remove pairing", role: .destructive) { go(.forget) }
                         } message: {
-                            Text("Skydive can’t control this iPhone until you pair again.")
+                            Text("To control this iPhone again, pair it in SoriDive.")
                         }
                 }
             }
@@ -150,9 +246,15 @@ private struct KeyboardChoice: View {
     @AppStorage(TypingLayout.preference) private var selected = TypingLayout.defaultID
     var body: some View {
         NavigationLink { KeyboardPage(selected: $selected) } label: {
-            FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.selected(selected).name)) }
+            FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.selected(selected).displayName)) }
         }
         .buttonStyle(RowButton()).accessibilityIdentifier("flight.keyboard")
+    }
+}
+
+private extension TypingLayout {
+    var displayName: String {
+        id == Self.screen.id ? String(localized: "On-screen keyboard") : name
     }
 }
 
@@ -166,7 +268,7 @@ struct KeyboardPage: View {
     var body: some View {
         List {
             if query.isEmpty {
-                Section { choice(.screen) } footer: { Text("Taps the keys you see. Slower, but works in any language.") }
+                Section { choice(.screen) } footer: { Text("Taps keys visible on the screen. Skydive handles Korean separately.") }
             }
             Section("Match your iPhone’s keyboard") { ForEach(found) { choice($0) } }
         }
@@ -180,7 +282,7 @@ struct KeyboardPage: View {
             dismiss()
         } label: {
             HStack {
-                Text(verbatim: layout.name)
+                Text(verbatim: layout.displayName)
                 Spacer()
                 if layout.id == selected { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
             }
@@ -197,9 +299,12 @@ struct Switch: View {
     var icon: String?
     @Binding var on: Bool
     var body: some View {
-        FlightRow(title: title, note: note, icon: icon) {
-            Toggle(title, isOn: $on).labelsHidden().tint(FlightPalette.good)
+        Toggle(isOn: $on) {
+            FlightRow(title: title, note: note, icon: icon)
         }
+        .tint(FlightPalette.accent)
+        .padding(.trailing, 18)
+        .frame(minHeight: 54)
     }
 }
 
