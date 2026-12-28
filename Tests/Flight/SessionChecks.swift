@@ -124,6 +124,7 @@ import zlib
             precondition(got==expected && !test.ended,"\(got)")
         }
         try await pasteChecks(fixture)
+        try await chatChecks(fixture)
         // A long text goes in pieces, and stops when the view changes under it.
         for cut in [false, true] {
             let long=TestSession()
@@ -487,6 +488,7 @@ typealias FlightDriver=TestDriver
 final class TestDriver {
     typealias Delivery=Outcome
     var top:Int32=42,foreground="카카오톡",pasted=[String]()
+    var chatBundle="com.openai.chat"
     func name(of pid:Int32)async->String? {foreground}
     func paste(_ line:KoreanLine,before:Double)async->Outcome {pasted.append(line.text);return result}
     enum Outcome {case changed,uncertain,sent}
@@ -496,7 +498,10 @@ final class TestDriver {
         if case let .tap(x,y)=c {onTap?(x,y)}
         attempts+=1;times.append(ProcessInfo.processInfo.systemUptime);return result
     }
-    func resolve(_ name:String)async->String?{["카카오톡":"com.iwilab.KakaoTalk","메모":"com.apple.mobilenotes","NAVER":"com.nhncorp.NaverSearch","Coupang":"com.coupang.Coupang"][name]}
+    func resolve(_ name:String)async->String?{
+        if name.lowercased()=="chatgpt" {return chatBundle}
+        return ["카카오톡":"com.iwilab.KakaoTalk","메모":"com.apple.mobilenotes","NAVER":"com.nhncorp.NaverSearch","Coupang":"com.coupang.Coupang"][name]
+    }
     func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:top) }
 }
 // On the main actor like PhoneSession, whose code runs in here.
@@ -504,6 +509,8 @@ final class TestDriver {
     var brain=Brain.skydive,draftTest=false
     var inputCounts=[String:Int]()
     var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
+    var chatDraft:(ticket:UUID,view:UInt64)?
+    var pasteCutoff:Double?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false

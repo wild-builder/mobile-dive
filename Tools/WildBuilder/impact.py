@@ -7,12 +7,12 @@ import subprocess
 import sys
 
 
-PASTE = "메모·카카오톡의 완성형 한글 붙여넣기"
+PASTE = "메모·카카오톡·ChatGPT의 완성형 한글 붙여넣기"
 KEYS = "쇼핑 검색어의 두벌식 자판 입력"
 TEXT = "한국어 명령과 문장 분할·길이 제한"
 GUARD = "대상 앱 확인과 중복 입력 방지"
 RULES = {
-    PASTE: r"paste|clipboard|mobilenotes|kakaotalk|draftTest|붙여넣기|카카오톡",
+    PASTE: r"paste|clipboard|mobilenotes|kakaotalk|com\.openai\.chat|chatDraft|draftTest|붙여넣기|카카오톡",
     KEYS: r"keyboard|Korean(Keys|Grid)|typeKorean|Coupang|NaverSearch|쿠팡|네이버|두벌식",
     TEXT: r"computer\.text|Korean(Line|Entry)|Hangul|한글|phoneGesture|FlightPolicy\.steps|"
           r"precomposed|utf8\.count|line\.count|keys\.count|LaunchName\.reserved",
@@ -20,7 +20,7 @@ RULES = {
            r"replay|command_id|deadline|stopAt|\.uncertain|flight_front|TapReceipt|func (deliver|issue)\(",
 }
 FOLLOW_UP = {
-    PASTE: "메모·카카오톡에서만 한 번 붙여넣고 결과가 불확실해도 재시도하지 않는지",
+    PASTE: "메모·카카오톡·공식 ChatGPT에서만 한 번 붙여넣고, 불확실한 입력을 재시도하지 않으며 ChatGPT 전송 전에 새 화면을 확인하는지",
     KEYS: "영문·숫자 자판 전환과 32자·80키 제한이 유지되는지",
     TEXT: "완성형 한 줄과 4,096바이트 한도를 지키는지",
     GUARD: "앱 전환·시간 초과·명령 재수신 시 중복 입력을 막는지",
@@ -132,7 +132,7 @@ def render(base: str, head: str, tests: str) -> str:
         f"- **병합 권고** {decision}",
     ]
     if not docs_only:
-        lines.append("- **아이폰 확인 필요** 실제 통화에서 메모와 카카오톡 나와의 채팅에 긴 문장이 한 번만 입력되는지 확인하세요. 카카오톡은 전송 없이 초안까지만, 쿠팡·네이버는 붙여넣기 요청 없이 검색어 입력까지만 확인하세요.")
+        lines.append("- **아이폰 확인 필요** 실제 통화에서 메모, 카카오톡 나와의 채팅, ChatGPT 기존 대화에 긴 문장이 한 번만 입력되는지 확인하세요. 카카오톡과 ChatGPT는 전송 없이 초안까지만, 쿠팡·네이버는 붙여넣기 요청 없이 검색어 입력까지만 확인하세요.")
     lines.append("\nCodex 코드 검토는 별도입니다. 이 보고서는 자동 병합이나 배포를 실행하지 않습니다.")
     return "\n".join(lines)
 

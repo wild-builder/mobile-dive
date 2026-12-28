@@ -357,6 +357,7 @@ import XCTest
         button(app, "flight.settings").tap()
         button(app, "settings.korean").tap()
         XCTAssertTrue(app.navigationBars["한글 자동 입력"].waitForExistence(timeout: 5))
+        visible(app, "ChatGPT 대화 이어가기")
         capture(app, "korean-input")
     }
 

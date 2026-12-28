@@ -78,6 +78,66 @@ extension SessionChecks {
         }
         print("Shopping: Coupang and NAVER mock destinations, digits, globe, replay and interruption checks passed with zero paste calls")
     }
+    static func chatChecks(_ fixture:CGImage) async throws {
+        let prompt=String(repeating:"이 대화의 API v2.0 & Swift/C++ (#1) 변경을 QA@team 기준으로 정리해 줘! [비중 25%] ",count:6)
+        func update(_ id:String,_ body:[String:Any])->[String:Any] {
+            ["op":"ready","command_id":id,"command":body]
+        }
+        func session()->TestSession {
+            let s=TestSession()
+            s.frame=fixture
+            s.driver!.foreground="chatgpt"
+            s.perform={try await s.deliver($0,id:s.ticket)}
+            s.present()
+            return s
+        }
+        let text=update("prompt",["type":"computer.text","text":prompt.decomposedStringWithCanonicalMapping])
+        let enter=update("return",["type":"computer.press","key":"enter"])
+        func tap(_ id:String)->[String:Any] {update(id,["type":"computer.click","x":621,"y":891])}
+        for label in ["ChatGPT","챗지피티","챗 GPT"] {
+            let s=session()
+            let opened=try await s.deliver(.open(label),id:s.ticket)
+            precondition(opened && s.lastApp=="com.openai.chat")
+            s.driver!.chatBundle="com.openai.chat.clone"
+            let clone=try await s.deliver(.open(label),id:s.ticket)
+            precondition(!clone)
+        }
+        for mode in ["wrong-bundle","switched","hidden","unresolved","draft-only-test"] {
+            let s=session(),d=s.driver!
+            if mode=="wrong-bundle" {d.chatBundle="com.openai.chat.clone"}
+            if mode=="switched" {d.top=88}
+            if mode=="hidden" {s.frame=sample([],light:false)}
+            if mode=="unresolved" {d.foreground="Other"}
+            if mode=="draft-only-test" {s.draftTest=true}
+            try await s.message(["type":"computer.commands","updates":[text]])
+            precondition(d.attempts==0 && d.pasted.isEmpty)
+        }
+        for mode in ["send","changed","stale","hidden","uncertain","enter","repeat","draft"] {
+            let s=session(),d=s.driver!
+            if mode=="uncertain" {d.result = .uncertain}
+            var batch=[text,text]
+            if mode != "draft" {batch += [enter,tap("premature")]}
+            try await s.message(["type":"computer.commands","updates":batch])
+            precondition(d.pasted.count==1 && d.pasted[0].utf8.elementsEqual(prompt.utf8) && d.attempts==0)
+            precondition(s.receipts["prompt"]?["status"] as? String==(mode=="uncertain" ? "failed":"succeeded"))
+            if mode=="draft" || mode=="uncertain" {continue}
+            precondition(s.receipts["premature"]?["status"] as? String=="failed")
+            s.present()
+            s.sent=[(captured:mode=="stale" ? s.fenceAt-0.01:s.sentAt,at:s.sentAt)]
+            if mode=="changed" {d.top=88}
+            if mode=="hidden" {s.frame=sample([],light:false)}
+            let next:[String:Any]
+            switch mode {
+            case "enter":next=update("next",["type":"computer.press","key":"enter"])
+            case "repeat":next=update("next",["type":"computer.text","text":prompt])
+            default:next=tap("next")
+            }
+            try await s.message(["type":"computer.commands","updates":[next,next,tap("extra")]])
+            precondition(d.pasted.count==1 && d.attempts==(mode=="send" ? 1:0),mode)
+            precondition(s.receipts["next"]?["status"] as? String==(mode=="send" ? "succeeded":"failed"),mode)
+        }
+        print("PASS ChatGPT aliases, mixed NFC prompt, draft, new-frame send tap, stale/hidden/changed app and replay guards")
+    }
     static func pasteChecks(_ fixture:CGImage) async throws {
         func command(_ id:String,_ body:[String:Any])->[String:Any] {
             ["op":"ready","command_id":id,"command":body]

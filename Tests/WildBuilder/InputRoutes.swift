@@ -17,7 +17,7 @@ enum FlightPolicy {
             precondition(KoreanLine(.text(invalid)) == nil)
         }
         precondition(KoreanLine(.open("카카오톡")) == nil)
-        for app in ["com.apple.mobilenotes", "com.iwilab.KakaoTalk"] {
+        for app in ["com.apple.mobilenotes", "com.iwilab.KakaoTalk", "com.openai.chat"] {
             guard case .clipboard? = KoreanEntry.choose(full, in: app) else {
                 preconditionFailure("Expected single-line paste route")
             }
@@ -27,6 +27,15 @@ enum FlightPolicy {
         let eighty = String(repeating: "값", count: 20)
         precondition(KoreanEntry.alias("쿠팡")?.bundle == "com.coupang.Coupang")
         precondition(KoreanEntry.alias("네이버 쇼핑")?.bundle == "com.nhncorp.NaverSearch")
+        precondition(KoreanEntry.alias("챗 지피티")?.bundle == "com.openai.chat")
+        precondition(KoreanEntry.alias("ChatGPT Plus") == nil)
+        let mixed = "지난 기획안에서 API v2.0의 A/B, C++ & Swift #1, 15% 할인 조건을 표로 정리해 줘!"
+        guard case .clipboard? = KoreanEntry.choose(mixed, in: "com.openai.chat") else {
+            preconditionFailure("Expected a single paste in the official ChatGPT app")
+        }
+        for other in ["ChatGPT", "com.openai.chat.other", "com.openai.Chat", "com.apple.mobilesafari"] {
+            precondition(KoreanEntry.choose(mixed, in: other) == nil)
+        }
         for app: String? in ["com.coupang.Coupang", "com.nhncorp.NaverSearch", "unknown", nil] {
             for (query, count) in [(characters, 64), (eighty, 80), ("아이폰 18", 10)] {
                 guard case .keyboard(let keys)? = KoreanEntry.choose(query, in: app) else {

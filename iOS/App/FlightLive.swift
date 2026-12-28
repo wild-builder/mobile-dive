@@ -95,6 +95,7 @@ import AVFAudio
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
     private var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
+    private var chatDraft:(ticket:UUID,view:UInt64)?
     private var inputCounts=[String:Int]()
     #if DEBUG
     // Only for an explicitly launched, supervised draft test. No taps or keys.
@@ -1068,7 +1069,9 @@ import AVFAudio
         let requested:String?
         if case let .open(name)=command {
             var found=await driver.resolve(name)
-            if found==nil,brain == .skydive,let alias=KoreanEntry.alias(name) {
+            if brain == .skydive,let alias=KoreanEntry.alias(name),
+               found==nil || (alias.bundle==KoreanEntry.chatGPT && found != alias.bundle) {
+                found=nil
                 for label in alias.labels {
                     if let id=await driver.resolve(label),id==alias.bundle {found=id;break}
                 }
@@ -1095,6 +1098,17 @@ import AVFAudio
             try await Task.sleep(for:.seconds(tapped+0.2-now))
         }
         var entry:KoreanEntry?
+        var chatPaste=false
+        var draftTap=false
+        if let draft=chatDraft,draft.ticket==id,draft.view==view {
+            if case .enter=command {return refuse("use the visible send button")}
+            if case .tap=command {
+                guard let front=await driver.current(),front.valid,front.pid==frontPID,pid==frontPID else {
+                    return refuse("draft destination changed")
+                }
+                draftTap=true
+            }
+        }
         if let line {
             if let last=lastKoreanLine,last.ticket==id,last.view==view,last.digest==line.text.hashValue,now-last.at<20 {
                 return refuse("repeated Korean line")
@@ -1109,6 +1123,7 @@ import AVFAudio
             if draftTest,destination != "com.iwilab.KakaoTalk" {return refuse("draft target lost")}
             #endif
             entry=route
+            chatPaste=destination==KoreanEntry.chatGPT
             guard let front=await driver.current(),front.valid,front.pid==frontPID,pid==frontPID else {
                 return refuse("Korean input destination changed")
             }
@@ -1119,6 +1134,11 @@ import AVFAudio
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:line != nil ? 4:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
+        if chatPaste || draftTap {
+            guard session===service,let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {
+                return refuse("draft screen unavailable")
+            }
+        }
         if command.navigation {arriving=deadline}
         let sent:FlightDriver.Delivery
         if let line,let entry {
@@ -1127,6 +1147,12 @@ import AVFAudio
             case .clipboard:
                 inputCounts["paste-attempt",default:0]+=1
                 sent=await driver.paste(line,before:deadline)
+                if chatPaste {
+                    // A paste receipt only describes dispatch. Never send from the
+                    // same packet, even when iOS might be asking for permission.
+                    chatDraft=(id,view)
+                    service.fenceAfterPaste()
+                }
                 if sent == .sent {
                     inputCounts["paste",default:0]+=1
                     inputCounts["paste-chars",default:0]+=line.text.count
@@ -1142,6 +1168,10 @@ import AVFAudio
             }
         } else {
             sent=await driver.issue(command,app:requested,before:deadline)
+            if draftTap {
+                chatDraft=nil
+                service.fence()
+            }
         }
         try check(id)
         guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}

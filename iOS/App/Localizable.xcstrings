@@ -3510,13 +3510,35 @@
         }
       }
     },
-    "Notes and KakaoTalk": {
+    "Notes, KakaoTalk and ChatGPT": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "메모 및 카카오톡"
+            "value": "메모, 카카오톡, ChatGPT"
+          }
+        }
+      }
+    },
+    "Continue a ChatGPT conversation": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 대화 이어가기"
+          }
+        }
+      }
+    },
+    "Name an existing chat. Mix Korean, English and symbols. Say whether to send or leave a draft.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기존 대화 제목과 입력할 내용을 말하세요. 한글, 영문, 기호를 섞어 쓸 수 있어요. ‘입력만 해 줘’ 또는 ‘보내 줘’라고 구분해 주세요."
           }
         }
       }

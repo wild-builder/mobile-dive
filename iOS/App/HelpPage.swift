@@ -17,8 +17,9 @@ struct KoreanInputGuide: View {
         ChoicePage(title: "Automatic Korean input") {
             FlightTitle(title: String(localized: "Just ask in Korean"),
                         words: String(localized: "Skydive chooses how to enter Korean for each app. No special words or keyboard settings are needed."))
-            FlightSection(title: "Notes and KakaoTalk", footer: "Pasting replaces the clipboard and may sync with your other Apple devices.") {
+            FlightSection(title: "Notes, KakaoTalk and ChatGPT", footer: "Pasting replaces the clipboard and may sync with your other Apple devices.") {
                 FlightRow(title: "Paste the whole line", note: "One line per request, up to 4,096 UTF-8 bytes. iOS may ask you to allow pasting.", icon: "doc.on.clipboard")
+                FlightRow(title: "Continue a ChatGPT conversation", note: "Name an existing chat. Mix Korean, English and symbols. Say whether to send or leave a draft.", icon: "bubble.left.and.bubble.right")
                 FlightRow(title: "Keep an eye on drafts", note: "Ask for a draft only and watch the result. Regular calls can send messages.", icon: "bubble.left")
             }
             FlightSection(title: "Coupang, NAVER and other apps",
