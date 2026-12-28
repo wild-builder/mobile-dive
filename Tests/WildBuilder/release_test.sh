@@ -92,4 +92,96 @@ expect 0 --check
 [[ $(remote_git rev-parse wild) == "$(git rev-parse HEAD)" ]]
 remote_git update-ref refs/heads/wild "$base"
 expect 2 --check
-echo 'Release checks passed for remote tags, version, ancestry, atomic rollback and promotion.'
+expect 2 --series 2.0 --check
+git push -q origin wild
+
+# Checking an uncreated series reports the verified 1.0 floor without
+# creating either a local tracking ref or anything on the server.
+expect 2 --series
+expect 2 --series 2.1 --check
+expect 2 --series 2.0 --promote
+expect 2 --series 2.0 --promote "${candidate:0:8}"
+expect 0 --series 1.0 --check
+before=$(git show-ref)
+published=$(remote_git show-ref)
+expect 0 --series 2.0 --check
+grep -Fq 'Verified origin/release/1.0' "$temp/result"
+grep -Fq 'wb-1.0-b66' "$temp/result"
+grep -Fq 'No origin/release/2.0 yet' "$temp/result"
+[[ $(git show-ref) == "$before" && ! -e .git/FETCH_HEAD ]]
+[[ $(remote_git show-ref) == "$published" ]]
+
+v1tag=$(remote_git rev-parse refs/tags/wb-1.0-b66)
+remote_git update-ref -d refs/heads/release/1.0
+expect 2 --series 2.0 --check
+remote_git update-ref refs/heads/release/1.0 "$candidate"
+remote_git update-ref -d refs/tags/wb-1.0-b66
+expect 2 --series 2.0 --check
+remote_git tag -am mismatch wb-1.0-b66 "$base"
+expect 2 --series 2.0 --check
+remote_git update-ref refs/tags/wb-1.0-b66 "$v1tag"
+[[ $(remote_git show-ref) == "$published" ]]
+
+expect 2 --series 2.0 --promote "$(git rev-parse HEAD)"
+grep -q 'MARKETING_VERSION 2.0' "$temp/result"
+build 66 2.0
+equal=$(git rev-parse HEAD)
+git switch -qc redesign
+build 67 2.0
+side=$(git rev-parse HEAD)
+git switch -q wild
+git merge -q --no-ff -m 'Integrate redesign' redesign
+first=$(git rev-parse HEAD)
+expect 2 --series 2.0 --promote "$first"
+git push -q origin wild
+expect 2 --series 2.0 --promote "$side"
+grep -q 'first-parent' "$temp/result"
+expect 2 --series 2.0 --promote "$equal"
+grep -q 'increase above 66' "$temp/result"
+expect 2 --promote "$first"
+grep -q 'MARKETING_VERSION 1.0' "$temp/result"
+
+remote_git tag -am orphan wb-2.0-b1 "$base"
+expect 2 --series 2.0 --check
+expect 2 --series 2.0 --promote "$first"
+grep -q orphaned "$temp/result"
+remote_git tag -d wb-2.0-b1 >/dev/null
+
+# Neither half of a fresh release may survive rejection of its tag.
+published=$(remote_git show-ref)
+printf '%s\n' '#!/bin/sh' 'test "$1" != refs/tags/wb-2.0-b67' >"$temp/origin/hooks/update"
+chmod +x "$temp/origin/hooks/update"
+expect 1 --series 2.0 --promote "$first"
+[[ $(remote_git show-ref) == "$published" && -z $(git tag -l) ]]
+rm "$temp/origin/hooks/update"
+expect 0 --series 2.0 --promote "$first"
+expect 0 --series 2.0 --check
+grep -Fq 'Verified origin/release/2.0' "$temp/result"
+[[ $(remote_git rev-parse release/2.0) == "$first" ]]
+[[ $(remote_git cat-file -t wb-2.0-b67) == tag ]]
+[[ $(remote_git rev-parse 'wb-2.0-b67^{}') == "$first" ]]
+expect 2 --series 2.0 --promote "$first"
+
+# Subsequent promotions must advance from the validated 2.0 tag.
+build 67 2.0
+equal=$(git rev-parse HEAD)
+build 68 2.0
+next=$(git rev-parse HEAD)
+git push -q origin wild
+expect 2 --series 2.0 --promote "$equal"
+grep -q 'increase above 67' "$temp/result"
+v2tag=$(remote_git rev-parse refs/tags/wb-2.0-b67)
+remote_git update-ref refs/tags/wb-2.0-b67 "$first"
+expect 2 --series 2.0 --promote "$next"
+grep -q 'annotated tag wb-2.0-b67' "$temp/result"
+remote_git update-ref refs/tags/wb-2.0-b67 "$v2tag"
+expect 0 --series 2.0 --promote "$next"
+expect 0 --series 2.0 --check
+[[ $(remote_git rev-parse release/2.0) == "$next" ]]
+[[ $(remote_git rev-parse 'wb-2.0-b68^{}') == "$next" ]]
+[[ $(remote_git rev-parse wb-2.0-b67) == "$v2tag" ]]
+expect 0 --check
+grep -Fq 'Verified origin/release/1.0' "$temp/result"
+[[ $(remote_git rev-parse release/1.0) == "$candidate" ]]
+[[ $(remote_git rev-parse wb-1.0-b66) == "$v1tag" ]]
+echo 'Release checks passed for 1.0 and 2.0 baselines, first-parent history, atomic rollback and promotion.'

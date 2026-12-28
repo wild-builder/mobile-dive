@@ -4,8 +4,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-mkdir -p build/FlightSourceLab
-work=$(mktemp -d "$PWD/build/FlightSourceLab/test.XXXXXXXX")
+# Swift uses short Darwin temporary paths internally. A deep checkout with
+# multibyte characters can exceed that limit when used as TMPDIR.
+work=$(mktemp -d "${TMPDIR:-/tmp}/flight-assets.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 export TMPDIR="$work"
 unset FLIGHT_TEST_ASSETS
@@ -38,6 +39,6 @@ else
     echo 'Matching Xcode 27C47 unavailable. Synthetic tests only unless --download is specified.'
 fi
 swiftc -swift-version 5 -warnings-as-errors -O -parse-as-library \
-  -module-cache-path "$PWD/build/FlightSourceLab/modules" \
+  -module-cache-path "$work/modules" \
   iOS/App/FlightAssets.swift Tests/Flight/Assets.swift -o "$work/check"
 "$work/check" "$@"
