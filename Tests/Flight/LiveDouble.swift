@@ -122,6 +122,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
 
 @MainActor final class FlightLive: ObservableObject {
     let draftTest=false
+    var controlsPaused = false, rejoiningCall = false
     let account = OfflineAccount()
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle
@@ -160,7 +161,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
-        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "reply", "interrupted"].contains(state)
+        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "recovering", "redialing", "reply", "interrupted"].contains(state)
         // One code, and the way out that fits the phone, as a call shows it.
         let missing: [String: FlightFault] = ["fault-31-call": .notFound, "fault-31-restarted": .notFoundAfterRestart, "fault-31-vpn": .notFoundThroughVPN, "fault-31-offline": .notFoundOffline]
         if let same = missing[state] {
@@ -194,9 +195,11 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         case "online":
             phase = .waking; checking = true
             todo = ["Turn off **Airplane Mode**, or join Wi-Fi. Without Wi-Fi, you’ll turn it on again in a moment."]
-        case "listening", "question", "asking":
-            if state == "question" { lastAnswer = "The 7:30 and 8:15 tables are both free. Which one should I book?" }
-            if state == "asking" { ask = OwnerAsk(["title": "Send “Running ten minutes late” to Sam in Messages"]) }
+        case "listening", "question", "asking", "recovering", "redialing":
+            controlsPaused = state == "recovering"
+            rejoiningCall = state == "redialing"
+            if state == "question" { lastAnswer = SoriBrand.korean ? "오후 7시 30분과 8시 15분에 자리가 있어요. 몇 시로 예약할까요?" : "The 7:30 and 8:15 tables are both free. Which one should I book?" }
+            if state == "asking" { ask = OwnerAsk(["title": SoriBrand.korean ? "메모에 ‘주말에 도서관 들르기’를 추가합니다." : "Send “Running ten minutes late” to Sam in Messages"]) }
             phase = .live
             activeSeconds = 24
             level = 0.58

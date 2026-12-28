@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|recovering|redialing|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done

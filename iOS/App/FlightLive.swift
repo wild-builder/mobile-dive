@@ -86,6 +86,9 @@ import AVFAudio
     /// A requested switch changes the app in front once, a moment later.
     private var arriving=0.0
     private var tapped=0.0
+    // The presentation reads these alongside the published call clock.
+    var controlsPaused: Bool { phase == .live && recovery.paused }
+    var rejoiningCall: Bool { phase == .live && lineUp == .infinity }
     private var recovery=ControlRecovery()
     private var recoveryCount=0
     private var healedAt=0.0
@@ -186,7 +189,7 @@ import AVFAudio
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
         guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
-        _=await driver.issue(.open("Mobile Dive"),app:own,before:now+3)
+        _=await driver.issue(.open(SoriBrand.name),app:own,before:now+3)
     }
     func dismissError(){fault=nil;status="";checked=false}
     func clear(){guard phase == .idle else {return};dismissError();lastAnswer=nil}
@@ -722,7 +725,7 @@ import AVFAudio
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
-            case .review:self.notices.issue("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead.")
+            case .review:self.notices.issue(SoriBrand.localized("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead."))
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
@@ -738,7 +741,7 @@ import AVFAudio
             if self.draftTest {return false}
             #endif
             self.ask=request
-            self.speak("Is this OK? "+request.text)
+            self.speak(SoriBrand.text("이 작업을 허용할까요? ", "Is this OK? ")+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
             return self.ticket==id
         }
@@ -1174,7 +1177,7 @@ import AVFAudio
         frontWatch?.cancel()
         frontWatch=nil
         if !checking {
-            let message = code=="quiet" ? "The call ended after 2 minutes without a request." : reason?.message
+            let message = code=="quiet" ? SoriBrand.localized("The call ended after 2 minutes without a request.") : reason.map(SoriFault.message)
             notices.finish(message)
         }
         voice.finish()
@@ -1284,7 +1287,7 @@ import AVFAudio
         }
         if let fault=missing {
             // Control Center doesn't open the app or show why nothing happened.
-            live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
+            live.tell(fault == .microphone ? SoriFault.message(fault) : SoriBrand.localized("Open Mobile Dive and finish setup first."))
             throw fault
         }
         try await live.startFromControl(received:received)
