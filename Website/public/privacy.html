@@ -9,6 +9,7 @@
 <link rel="icon" href="/cloud.png"><link rel="apple-touch-icon" href="/touch.png">
 <meta name="theme-color" content="#f8f7f4">
 <link href="/site.css" rel="stylesheet">
+<script type="module" src="/measurement.js"></script>
 </head>
 <body>
 <header class="sticky top-0 z-40 bg-ground/90 backdrop-blur-xl backdrop-saturate-150">
@@ -17,7 +18,7 @@
 <a class="text-detail transition-colors hover:text-ink max-[22rem]:hidden" href="/#setup">Setup</a>
 <a class="hidden text-detail transition-colors hover:text-ink sm:block" href="/#questions">Questions</a>
 <a class="hidden text-detail transition-colors hover:text-ink sm:block" href="https://github.com/PallavAg/mobile-dive">GitHub</a>
-<a class="pill !min-h-9 bg-ink px-4 text-white hover:bg-[#33312e]" href="https://testflight.apple.com/join/v1aUvTQM">Get the beta</a>
+<a class="pill !min-h-9 bg-ink px-4 text-white hover:bg-[#33312e]" href="/waitlist">Get the beta</a>
 </nav></header>
 <main class="privacy mx-auto max-w-[44rem] px-5 pt-16 pb-10 sm:px-8 lg:pt-24"><h1>Privacy</h1>
 <p>Mobile Dive is an independent iPhone app. This page covers the standalone beta starting with build 14.</p>
@@ -30,7 +31,8 @@
 <h2>With Local</h2><p>From build 43 you can use Local, an experimental AI that runs on your iPhone. Your voice, your screen and what it does stay on the iPhone during a call. If you ask for a website or a search, Safari opens it as usual. The model is downloaded once from GitHub, which receives the download request. Mobile Dive keeps a log of what this AI heard, chose and typed on your iPhone, so you can look into a problem. It is sent to nobody. You can copy it as a debug report under Settings → Your AI → Local.</p>
 <h2>Notifications</h2><p>From build 16, you can allow local notifications for answers and connection issues. Answer previews may show private information on your Lock Screen or appear in a shared screen. Use iPhone Settings → Notifications → Mobile Dive to change previews or disable them. Mobile Dive does not use a push server.</p>
 <h2>On your phone</h2><p>Mobile Dive keeps local diagnostic data such as connection state, timing and action counts. Those records exclude microphone recordings, screenshots and, except for the Local log described above, typed text. Sign out in Settings to remove the saved session. To clear pairing, open Settings → Connection and choose Remove pairing. Revoke trust separately in Developer Mode and remove the VPN in iPhone Settings.</p>
-<h2>Website and feedback</h2><p>This site uses Firebase Hosting. It has no advertising or analytics scripts. If you previously joined the waitlist, your email address and signup time remain in Firebase for beta availability. Reply to your invitation to request removal. For privacy questions or deletion requests, use the developer contact in TestFlight. Never include sign-in codes or pairing details.</p>
+<h2>Website and feedback</h2><p>This site uses Firebase Hosting. The website uses Google Analytics cookies to estimate visitors, referral sources and waitlist signups. Your email and news preference stay out of Analytics. <button type="button" class="underline" id="analytics-choice" hidden>Analytics settings</button> When you join the <a href="/waitlist">beta waitlist</a>, we save your email address, signup time and news preference in Firebase. We use your email to let you know when a beta spot opens. If you leave the optional news box checked, Pallav may also email you about other projects and updates. You can uncheck it and still join.</p>
+<p>The earlier waitlist is separate. Joining it didn’t sign you up for other news. To unsubscribe or ask us to delete your entry, reply to any email from us or contact <a href="https://x.com/pallavmac" rel="noopener noreferrer">Pallav on X</a> by private message. Never include sign-in codes or pairing details.</p>
 <p>For the previous companion, see the <a href="https://github.com/PallavAg/mobile-dive/blob/eaf5c9b/Website/public/privacy.html">earlier privacy notice</a>.</p></main>
 <footer class="mx-auto max-w-[75rem] px-5 pt-14 pb-12 text-[.9375rem] text-detail sm:px-8">
 <div class="flex flex-wrap gap-x-7 gap-y-1 text-ink">

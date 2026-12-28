@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../public/index.html";
 @source "../public/privacy.html";
+@source "../public/waitlist.html";
 
 @font-face{font-family:"Instrument Sans";font-weight:400 700;font-style:normal;font-display:swap;src:url("/instrument.woff2") format("woff2")}
 
@@ -134,4 +135,111 @@
   .privacy h2{font-size:1.625rem;line-height:1.2;letter-spacing:-.03em;margin-top:3rem}
   .privacy p{margin-top:.9rem;font-size:1.0625rem;line-height:1.65;color:var(--color-detail)}
   .privacy a{color:var(--color-ink);text-decoration:underline;text-underline-offset:.2em}
+}
+
+/* The bottom of the waitlist uses the same panorama as the homepage. */
+.sky{
+  --air:#e7f2ff;
+  position:relative;isolation:isolate;min-height:100vh;min-height:100svh;
+  display:flex;flex-direction:column;background:var(--air);color:#101925;
+  padding-top:max(.65rem,env(safe-area-inset-top));
+}
+.sky::before{
+  content:"";position:absolute;inset:auto 0 0;height:60%;z-index:-1;
+  background:linear-gradient(var(--air) 0%,rgb(231 242 255 / .86) 13%,transparent 51%),
+    url('/clouds.webp') center 8% / cover no-repeat;
+}
+.sky nav{padding-inline:max(1.35rem,env(safe-area-inset-left)) max(1.35rem,env(safe-area-inset-right))}
+.signup{
+  text-align:center;width:min(100% - 2.5rem,32rem);margin:auto;
+  padding:clamp(2rem,6svh,5rem) 0 max(22svh,9rem,env(safe-area-inset-bottom));
+}
+.signup h1{font-size:clamp(2.15rem,10vw,3.75rem);line-height:1.04;letter-spacing:-.054em}
+.signup h1:focus{outline:none}
+.signup h1+p{margin-top:.375rem;font-size:clamp(.875rem,4.3vw,1.175rem);line-height:1.42;letter-spacing:-.025em;color:#41546b}
+.signup form{width:min(100%,24rem);margin:1.85rem auto 0}
+.signup input[type=email],.signup button{
+  font-size:1.1rem;width:100%;height:3.5rem;border-radius:4rem;
+}
+.signup input[type=email]{
+  padding:0 1.35rem;background:white;border:1px solid #24395426;
+  box-shadow:0 2px 5px #12315406;scroll-margin-block:5rem 11rem;
+}
+.signup input::placeholder{color:#647588}
+.signup input[aria-invalid]{border-color:#a62d27}
+.signup button{gap:.65rem;transition:transform .16s,background-color .2s}
+.signup button:active{transform:scale(.986)}
+.signup button:disabled{opacity:.75;cursor:wait}
+.signup #feedback{font-size:.95rem;line-height:1.35;color:#9c281c}
+.signup #feedback:not(:empty){padding-top:.75rem}
+.preference{display:flex;justify-content:center;margin:0 0 .25rem}
+.preference label{position:relative;display:flex;align-items:center;gap:.35rem;min-height:2.9rem;font-size:.9rem;line-height:1.3;letter-spacing:-.02em;color:#293c53;cursor:pointer;text-align:left}
+.preference input{
+  appearance:none;flex:none;cursor:pointer;width:1.25rem;height:1.25rem;border-radius:.42rem;
+  background:#ffffffb8;border:1px solid #637995;box-shadow:0 1px 2px #21447414;
+}
+.preference input:checked{
+  border-color:#155fd1;background:linear-gradient(#3687fa,#1266e2);
+  box-shadow:inset 0 1px 0 #ffffff45,0 2px 4px #1256ab24;
+}
+.preference .tick{
+  position:absolute;left:0;top:50%;width:1.25rem;height:1.25rem;
+  pointer-events:none;color:white;transform:translateY(-50%) scale(.65);opacity:0;
+}
+.preference input:checked+.tick{opacity:1;transform:translateY(-50%) scale(1)}
+@media(prefers-reduced-motion:no-preference){
+  .preference .tick{transition:opacity .14s,transform .18s ease-out}
+}
+@media(forced-colors:active){
+  .preference input{appearance:auto}
+  .preference .tick{display:none}
+}
+.preference a{font-weight:600;text-decoration:underline;text-underline-offset:.18em;padding-block:.65rem}
+#success a{min-height:3.25rem;margin-top:2rem}
+.mail{
+  position:relative;margin:0 auto clamp(1.5rem,4svh,2.5rem);
+  width:clamp(6.4rem,17svh,9.5rem);aspect-ratio:1.08;
+  transform:rotate(-7deg);filter:drop-shadow(0 .7rem .75rem #1e629627);
+}
+.mail::before{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(160deg,#7cbcff,#2061da 77%);
+  clip-path:polygon(0 37%,47% 1%,50% 0,53% 1%,100% 37%,99% 88%,3% 88%);
+}
+.mail svg{position:absolute;inset:auto 0 0;width:100%}
+.letter{
+  position:absolute;inset:16% 11% 15%;transform:rotate(12deg);
+  border-radius:9%;background:linear-gradient(155deg,white 30%,#e6f3ff);
+  box-shadow:0 0 0 1px #549cd31c,0 .12rem .5rem #2860ba44;
+}
+.letter img{width:43%;margin:8% auto}
+@media (prefers-reduced-motion:no-preference){
+  .letter{animation:deliver .64s cubic-bezier(.2,.8,.2,1) both}
+  @keyframes deliver{from{transform:translateY(13%) rotate(3deg)}}
+}
+@media(max-aspect-ratio:3/2){
+  .sky::before{height:43%;background-position:center,17% bottom}
+}
+@media(max-width:640px){
+  .sky::before{height:38%}
+  .signup{padding-bottom:25svh}
+}
+@media(min-aspect-ratio:2/1){
+  .sky::before{height:48%;background-size:100% 100%,100% 132%;background-position:center,center 40%}
+}
+@media(max-height:690px), (max-width:640px) and (max-height:720px){
+  .signup{padding-block:1.35rem 8.75rem}
+  .sky::before{height:33%}
+  .mail{width:5.5rem;margin-bottom:1.35rem}
+  .signup form{margin-top:1.25rem}
+}
+/* Short in-app sheets can report the top inset even below the status bar. */
+@media(max-width:640px) and (max-height:720px){
+  .sky{padding-top:.25rem}
+  .signup{margin-block:0 auto;padding-block:clamp(.875rem,calc(14svh - 4rem),2.25rem) max(5rem,env(safe-area-inset-bottom))}
+  .sky::before{height:clamp(9rem,calc(100% - 27.5rem),35%)}
+}
+@media(max-width:355px){
+  .preference label{font-size:.875rem}
+  .signup h1{font-size:2rem}
 }
