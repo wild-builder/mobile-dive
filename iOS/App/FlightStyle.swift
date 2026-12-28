@@ -1,23 +1,8 @@
+// SoriDive · Wild Builder
 import SwiftUI
 
-/// Paper and ink. The cloud is the only thing with color of its own.
-enum FlightPalette {
-    /// The page, a warm off-white.
-    static let ground = shade(0xF8F7F4)
-    /// Groups and fields, like a sheet of paper on it.
-    static let surface = shade(0xFFFFFF)
-    /// The quieter buttons and small marks.
-    static let soft = shade(0xEDEBE6)
-    static let line = shade(0xE8E6E1)
-    static let ink = shade(0x151413)
-    static let detail = shade(0x6A6762)
-    static let good = shade(0x0E7A55)
-    static let stop = shade(0xD6301F)
-
-    private static func shade(_ hex: UInt32) -> Color {
-        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-    }
-}
+// Keep the upstream view API while using the shared SoriDive colors.
+typealias FlightPalette = SoriTheme
 
 struct FlightButton: ButtonStyle {
     enum Tone { case primary, quiet, stop }
@@ -31,13 +16,13 @@ struct FlightButton: ButtonStyle {
             .font(.headline).multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 58)
-            .foregroundStyle(tone == .quiet ? FlightPalette.ink : tone == .stop ? .white : FlightPalette.ground)
-            .background(tone == .quiet ? FlightPalette.soft : tone == .stop ? FlightPalette.stop : FlightPalette.ink, in: Capsule())
+            .foregroundStyle(tone == .quiet ? FlightPalette.ink : FlightPalette.onAccent)
+            .background(tone == .quiet ? FlightPalette.soft : tone == .stop ? FlightPalette.stop : FlightPalette.accent, in: Capsule())
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.8 : 1)
             .animation(reduced ? nil : .smooth(duration: 0.17), value: configuration.isPressed)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+
     }
 }
 
