@@ -17,20 +17,24 @@ concurrency:
 jobs:
   app:
     name: SoriDive app
-    runs-on: macos-26-intel
+    needs: repository
+    runs-on: ${{ needs.repository.outputs.host }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Session, touch recovery, stale frames, audio and routing
-        run: make test
-      - name: Korean keyboard, input routes and localized errors
+      - name: Korean keyboard, routing, paste and input limits
+        run: bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
+      - name: Touch acknowledgements and timing
         run: |
-          bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
+          swiftc -parse-as-library iOS/App/TapReceipt.swift Tests/Flight/Receipts.swift -o "$RUNNER_TEMP/receipts"
+          "$RUNNER_TEMP/receipts"
+      - name: Session recovery, stale frames, audio, privacy and localization
+        if: runner.os == 'macOS'
+        run: |
+          make test
           bash Tests/WildBuilder/sori_faults.sh
-      - name: Privacy manifest and local diagnostics
-        run: |
           python3 -B Tests/WildBuilder/privacy_test.py
           python3 -B Tests/WildBuilder/local_privacy_test.py
 
@@ -38,10 +42,31 @@ jobs:
     name: SoriDive repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      host: ${{ steps.scope.outputs.host }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Select macOS unless the entire diff is documentation, web or CI
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'refs/remotes/origin/wild' }}
+        run: |
+          set -euo pipefail
+          git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changes"
+          host=ubuntu-24.04
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/*|AGENTS.md|README.md|Docs/*|Website/*|Tools/WildBuilder/*.md) ;;
+              Tools/WildBuilder/auto_merge.py|Tools/WildBuilder/weekly.sh|Tools/WildBuilder/impact.py) ;;
+              Tests/WildBuilder/auto_merge_test.py) ;;
+              *) host=macos-26; break ;;
+            esac
+          done < "$RUNNER_TEMP/changes"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "App checks runner: $host" >> "$GITHUB_STEP_SUMMARY"
       - name: Offline sync, release and PR policy
         run: |
           bash Tests/WildBuilder/sync_test.sh
