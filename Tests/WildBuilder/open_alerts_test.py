@@ -69,6 +69,16 @@ class Alerts(unittest.TestCase):
         for text in ("::error", "@evil", "![", "<tag>", "\u202e", "https://example.org"):
             self.assertNotIn(text, body)
 
+    def test_paste_review_is_scoped_to_notes_and_unsent_kakao_drafts(self):
+        files = [{"filename": "iOS/App/PhoneSession.swift", "sha": "e"*40,
+                  "status": "modified", "patch": "+driver.paste(text)"}]
+        topics, _ = watch.classify("Fix paste on iPhone", files, {})
+        watch.publish([[69, "a"*40, topics]])
+        body = self.posts[0]
+        self.assertIn("메모·카카오톡", body)
+        self.assertIn("카카오톡 초안이 전송되지 않는지", body)
+        self.assertNotIn("ChatGPT", body)
+
     def test_draft_then_ready_and_old_prs(self):
         self.open = [pull(68),pull(draft=True),pull(70,state="closed")]
         watch.publish(self.scan())

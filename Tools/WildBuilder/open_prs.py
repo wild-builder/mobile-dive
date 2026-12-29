@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from impact import FOLLOW_UP, RULES
+from impact import FOLLOW_UP, PASTE, RULES
 
 FORK = "wild-builder/mobile-dive"
 SOURCE = "PallavAg/mobile-dive"
@@ -15,8 +15,11 @@ THREAD = 10  # The merged feature/weekly-pr-watch PR in the fork, never an upstr
 SHA = r"[0-9a-f]{40}"
 MARKER = re.compile(r"<!-- wb-open-v1 ((?:[1-9][0-9]*:[0-9a-f]{40} ?)+) -->")
 # Only these trusted labels and checks are passed from the reader to the publisher.
-TOPICS = {k: (pattern, FOLLOW_UP[k] + " 확인") for k, pattern in RULES.items()}
+TOPICS = {k: (pattern, FOLLOW_UP[k] + " 확인") for k, pattern in RULES.items() if k != PASTE}
 TOPICS.update({
+    "메모·카카오톡의 완성형 한글 붙여넣기": (
+        RULES[PASTE],
+        "메모와 카카오톡에서 한 줄이 한 번만 입력되고 카카오톡 초안이 전송되지 않는지 확인"),
     "터치·스크롤과 화면 갱신": (
         r"tapReceipt|touch|gesture|scroll|swipe|stale|freshFrame|frameAge|탭|터치|스크롤|화면 갱신",
         "앱 전환 직후와 정지 화면에서 후속 명령이 한 번만 실행되는지 확인"),
