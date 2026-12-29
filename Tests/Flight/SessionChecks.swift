@@ -128,22 +128,80 @@ import zlib
         precondition(motion.ready(captured: 9.9, moving: false, now: 10.3))
         precondition(motion.ready(captured: 10.45, moving: true, now: 10.46))
 
-        // During recovery even a new timestamp on an old still image cannot
-        // authorize a tap. A genuinely new picture restores delivery.
-        let resumed=TestSession()
-        resumed.present()
-        var resumeTaps=0
-        resumed.perform={_ in resumeTaps+=1;return true}
-        let before=resumed.now
-        resumed.requireFreshFrame()
-        resumed.present()
-        resumed.sent=[(captured:before,at:resumed.now)]
-        try await resumed.message(["type":"computer.commands","updates":[command("echo",click)]])
-        precondition(resumeTaps==0 && resumed.receipts["echo"]?["status"] as? String=="failed")
-        resumed.present()
-        resumed.sent=[(captured:resumed.sentAt,at:resumed.now)]
-        try await resumed.message(["type":"computer.commands","updates":[command("restored",click)]])
-        precondition(resumeTaps==1 && resumed.receipts["restored"]?["status"] as? String=="succeeded")
+        // Run the actual recovery fence, capture confirmation and frame sender.
+        // No new pixels are injected in the still-display case.
+        for scenario in ["idle","new","switch","edit","revision","second"] {
+            let resumed=TestSession()
+            resumed.present()
+            let before=resumed.now
+            let tracks=TestTracks()
+            tracks.frame(at:before)
+            var resumeTaps=0, requested:[Double]=[]
+            resumed.perform={_ in resumeTaps+=1;return true}
+            resumed.requestDisplayCheck={time,allowStill in
+                requested.append(time)
+                tracks.checkDisplay(after:time,allowStill:allowStill)
+            }
+            if scenario=="edit" {resumed.requireFreshFrame()}
+            resumed.revision+=1
+            resumed.changeView(resumed.revision,after:before)
+            resumed.requireRecoveryFrame(sameApp:scenario != "switch")
+            precondition(requested.count==1,"No capture requested for the restored display")
+            let cutoff=requested[0]
+            resumed.now+=0.31
+            resumed.share(before)
+            resumed.scene.still(now:resumed.now)
+            func tap(_ key:String) async throws {
+                try await resumed.message(["type":"computer.commands","updates":[command(key,click)]])
+            }
+            try await tap("echo")
+            precondition(resumeTaps==0 && resumed.receipts["echo"]?["status"] as? String=="failed")
+            for bad in [cutoff-1,cutoff,Double.infinity,Double.nan,resumed.now+1] {
+                tracks.idle(bad,now:resumed.now)
+                precondition(tracks.stillAt==0)
+            }
+            tracks.pending=1
+            tracks.idle(cutoff+0.1,now:resumed.now)
+            precondition(tracks.stillAt==0)
+            tracks.pending=nil
+            tracks.idle(cutoff+0.2,now:resumed.now)
+            if scenario=="edit" || scenario=="switch" {
+                precondition(tracks.stillAt==0 && tracks.checkingAfter==cutoff)
+            } else {precondition(tracks.stillAt>cutoff)}
+            precondition(tracks.videoAt==before)
+            // The peer has not yet received the verified still.
+            try await tap("unseen")
+            precondition(resumeTaps==0)
+            let queued=resumed.now, proof=tracks.stillAt
+            if scenario=="revision" {
+                resumed.revision+=1
+                resumed.changeView(resumed.revision,after:queued)
+            }
+            if scenario=="second" {resumed.requireRecoveryFrame(sameApp:true)}
+            resumed.now+=0.05
+            if scenario=="new" {resumed.share(resumed.now)}
+            else {resumed.share(before,still:proof)}
+            let bytes=try JSONSerialization.data(withJSONObject:["type":"computer.commands","updates":[command("queued",click)]])
+            try await resumed.receive(Incoming(bytes:bytes,arrival:queued))
+            precondition(resumeTaps==0)
+            try await tap("next")
+            let pass=scenario=="new" || scenario=="idle"
+            precondition(resumeTaps==(pass ? 1:0),scenario)
+            try await tap("next")
+            precondition(resumeTaps==(pass ? 1:0))
+            if !pass {
+                resumed.now+=0.1
+                resumed.share(resumed.now)
+                try await tap("fresh")
+                precondition(resumeTaps==1)
+            }
+            if scenario=="idle" {precondition(resumed.sent.last?.captured==before)}
+            tracks.checkDisplay(after:resumed.now,allowStill:true)
+            tracks.invalidate()
+            tracks.idle(resumed.now+0.1,now:resumed.now+0.2)
+            precondition(tracks.stillAt==0)
+        }
+        print("PASS quiet recovery, verified idle, queued input, duplicate, edit, switch and invalidation")
 
         // A slow step must not hold back the results of earlier ones. This
         // also applies while the reader is waiting for the owner's answer.
@@ -657,6 +715,8 @@ final class TestDriver {
     var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
     var chatDraft:(ticket:UUID,view:UInt64)?
     var captureCutoff:Double?
+    var requestDisplayCheck:((Double,Bool)->Void)?
+    var recoveryView:UInt64?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
@@ -713,6 +773,9 @@ final class TestDriver {
     func mediaReady(_ id:UUID)->Bool {id==ticket && !ended}
     func ready(_ id:UUID)->Bool {mediaReady(id) && !repairing}
     /// What the frame sender does with the latest capture.
+    func share(_ captured:Double,still:Double=0){
+        sentDisplay(captured:captured,still:still,started:now)
+    }
     func pump(){
         scene.presented(revision,captured:min(lastFrameAt,now),now:now)
         frameSent(started:now)

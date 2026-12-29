@@ -113,6 +113,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private var scene=FreshView()
     private var fenceAt=0.0
     private var captureCutoff:Double?
+    private var recoveryView:UInt64?
+    private var requestDisplayCheck:((Double,Bool)->Void)?
     // Fixed keys only. No remote command strings, contents, IDs or coordinates.
     private(set) var counters=[String:Int]()
     private var checking=false
@@ -146,6 +148,36 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     func requireFreshFrame() {
         fence()
         captureCutoff=fenceAt
+        recoveryView=nil
+    }
+    func requireRecoveryFrame(sameApp:Bool) {
+        // A link repair must never downgrade an outstanding edit or app switch.
+        let needsPixels = captureCutoff.map { cutoff in
+            let repeated = recoveryView.map { $0 &+ 1 == scene.view || $0 == scene.view } ?? false
+            return !repeated && !sent.contains(where: { $0.captured>cutoff })
+        } ?? false
+        requireFreshFrame()
+        if sameApp && !needsPixels {recoveryView=scene.view}
+        requestDisplayCheck?(fenceAt,recoveryView != nil)
+    }
+    private func confirmsRecovery(captured:Double,still:Double,at time:Double)->Bool {
+        guard let cutoff=captureCutoff,recoveryView==scene.view,scene.view>0 else {return false}
+        return captured>0 && captured<=cutoff && still>cutoff && still<=time
+    }
+    private func sentDisplay(captured:Double,still:Double,started:Double) {
+        frameSent(started:started)
+        let delivered=now
+        sent.append((captured,delivered))
+        if sent.count>48 {sent.removeFirst(24)}
+        scene.presented(scene.view,captured:captured,now:delivered)
+        if confirmsRecovery(captured:captured,still:still,at:started) {
+            // Only an iOS-confirmed, re-sent view can unlock a quiet display.
+            // Keep the real capture time in history. Reject previously queued taps.
+            scene.still(now:delivered)
+            fenceAt=max(fenceAt,delivered)
+            captureCutoff=nil
+            recoveryView=nil
+        }
     }
     private func frameSent(started:Double) {
         // A command already queued while the frame was rendering cannot use it.
@@ -287,6 +319,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         keeper=nil
         beat?.finish()
         beat=nil
+        requestDisplayCheck=nil
         mic?.isEnabled=false
         video?.isEnabled=false
         events?.finish()
@@ -369,6 +402,9 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         origin=now
         pushedAt=now
         active=true
+        requestDisplayCheck={ [weak capture] cutoff,allowStill in
+            capture?.requestDisplayCheck(after:cutoff,allowStill:allowStill)
+        }
         try await onConnected?()
         // A change on screen wakes the sender at once. The encoder may drop or
         // blur a new screen, so repeat it soon. After that a still screen goes
@@ -401,9 +437,13 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 if let held=self.held,HeldPicture.due(at:self.now,last:self.pushedAt) {self.push(held,at:self.now,to:local)}
                 guard self.alive,!self.scrolling else {continue}
                 let t=self.now
-                guard let (image,captured)=capture.snapshot else {continue}
+                guard let (image,captured,still)=capture.snapshot else {continue}
                 let version=self.scene.view, feedback=self.feedback
-                let due=self.wanted || t-self.sentAt>(echo<echoes.count ? echoes[echo] : 0.95) || (!self.scene.shown && t-self.switchedAt>=0.3)
+                let confirmed=self.confirmsRecovery(captured:captured,still:still,at:t)
+                let firstFresh=self.captureCutoff.map { cutoff in
+                    captured>cutoff && !self.sent.contains(where: { $0.captured>cutoff })
+                } ?? false
+                let due=confirmed || firstFresh || self.wanted || t-self.sentAt>(echo<echoes.count ? echoes[echo] : 0.95) || (!self.scene.shown && t-self.switchedAt>=0.3)
                 guard version>0,captured>0,due || captured>prior else {continue}
                 #if DIVE_FLIGHT
                 // Transitions may briefly go entirely blank. Never submit
@@ -418,6 +458,12 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 guard !Task.isCancelled,self.alive,!self.scrolling else {continue}
                 guard version==self.scene.view,t>=self.fenceAt,t>=self.movedAt,feedback==self.feedback else {beat.yield();continue}
                 if let result, !result.duplicate {
+                    // A newer sample, blank or suspension during encoding invalidates this proof.
+                    if confirmed || firstFresh {
+                        guard let latest=capture.snapshot,
+                              !confirmed || (latest.image === image && latest.at==captured && latest.still>=still)
+                        else { continue }
+                    }
                     if let feedback {
                         guard feedback.ready(captured:captured, moving:result.moving, now:self.now) else {continue}
                         self.feedback=nil
@@ -428,10 +474,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                     self.wanted=false
                     let area=ScreenFit.area(of:CGSize(width:image.width,height:image.height),in:CGSize(width:w,height:h))
                     if area != self.cursor.area {self.cursor=self.cursor.showing(area)}
-                    self.frameSent(started:t)
-                    self.sent.append((captured,self.now))
-                    if self.sent.count>48 {self.sent.removeFirst(24)}
-                    self.scene.presented(version,captured:captured,now:self.now)
+                    self.sentDisplay(captured:captured,still:still,started:t)
                     if self.now-self.switchedAt>=0.3 {self.scene.still(now:self.now)}
                     self.onFrame?()
                     stamp=when
@@ -667,6 +710,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 else if needsTarget && (kind != "click" || cursor.holding) {cause="fenced"}
                 else {
                     captureCutoff=nil
+                    recoveryView=nil
                     do {
                         let command=try next.decode(body,now:now)
                         cursor=next

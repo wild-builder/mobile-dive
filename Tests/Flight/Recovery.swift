@@ -23,7 +23,8 @@ class Feed {
     var boundary=0.0
     func fence(){fences+=1}
     var refreshes=0
-    func requireFreshFrame(){refreshes+=1}
+    var sameApp=false
+    func requireRecoveryFrame(sameApp:Bool){refreshes+=1;self.sameApp=sameApp}
     func changeView(_ n:UInt64,after:Double){revisions+=1;boundary=after}
 }
 @MainActor final class FlightDriver {
@@ -114,7 +115,7 @@ class Feed {
         t.advance(6)
         for _ in 0..<120 where t.recovery.paused {try await Task.sleep(for:.milliseconds(25))}
         precondition(old.checks==2 && t.ready(t.ticket) && t.session?.revisions==1)
-        precondition(t.session?.refreshes==1)
+        precondition(t.session?.refreshes==1 && t.session?.sameApp==true)
         precondition(t.session?.boundary==6 && t.driver===old && t.recoveryCount==1)
         precondition(t.lastKoreanLine?.view==t.revision && t.lastKoreanLine?.digest==123)
         precondition(t.chatDraft?.view==t.revision)

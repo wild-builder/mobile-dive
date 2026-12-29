@@ -892,7 +892,8 @@ import AVFAudio
         if top != own,pid != own,now>=arriving {lastApp=nil}
         // A renewed touch link needs new pixels, but a draft in the same
         // app is still the same draft. Keep both replay and Return fences.
-        if force,top==pid {
+        let sameApp=top==pid
+        if force,sameApp {
             if lastKoreanLine?.ticket==ticket,lastKoreanLine?.view==revision {
                 lastKoreanLine?.view=revision &+ 1
             }
@@ -909,7 +910,7 @@ import AVFAudio
         session?.changeView(revision,after:start)
         // An echo of a still frame is allowed during ordinary switches.
         // After a control outage it cannot establish a safe input target.
-        if force {session?.requireFreshFrame()}
+        if force {session?.requireRecoveryFrame(sameApp:sameApp)}
     }
     private func supervise(_ id:UUID) {
         monitor=Task { [weak self] in
