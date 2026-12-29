@@ -94,7 +94,7 @@ body="Upstream [PallavAg/mobile-dive@$short](https://github.com/PallavAg/mobile-
 - 원본 커밋 $tip
 - 검토 기준 wild $base
 - 원본과의 병합 충돌 검사를 통과했습니다. 앱 동작은 아직 검증하지 않았습니다.
-- 한국어 입력과 화면 제어를 검사한 후 **Create a merge commit**으로 병합하세요. 릴리즈와 배포는 별도입니다."
+- 필수 검사와 한글 영향 검토를 통과하면 GitHub Actions가 병합 커밋으로 반영합니다. 보류하려면 PR에 hold 라벨을 붙이세요. 릴리즈와 배포는 별도입니다."
 if ! url=$(gh pr create --repo "$repo" --base wild --head "$branch" \
     --title "원본 Mobile Dive 업데이트 검토 · $short" --body "$body"); then
     url=$(pr_url)
