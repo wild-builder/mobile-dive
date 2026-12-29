@@ -1,3 +1,4 @@
+// Modified by Wild Builder to verify the foreground app for local text input.
 // Resolve only an exact, unambiguous display name on the already paired device.
 // No identifiers supplied by the remote party. No app list crosses the FFI or
 // outlives the session: names are read once, kept here and matched here.
@@ -42,13 +43,63 @@ fn resolve(apps: &[Named], requested: &str) -> Option<String> {
 /// What a running program belongs to.
 #[derive(Debug, PartialEq)]
 enum Place { Home, App(String) }
+// System paths may or may not say that they are on the private volume.
+fn plain(path: &str) -> &str {
+    path.strip_prefix("/private").filter(|rest| rest.starts_with('/')).unwrap_or(path)
+}
 /// `path` is the program's own file. An app's extensions count as the app.
 fn place(apps: &[Named], path: &str) -> Option<Place> {
-    // System paths may or may not say that they are on the private volume.
-    fn plain(path: &str) -> &str {path.strip_prefix("/private").unwrap_or(path)}
     if plain(path)=="/System/Library/CoreServices/SpringBoard.app/SpringBoard" {return Some(Place::Home)}
     apps.iter().find(|(_,_,folder)|!folder.is_empty() && plain(path).strip_prefix(plain(folder).trim_end_matches('/')).is_some_and(|rest|rest.starts_with('/')))
         .map(|(_,id,_)|Place::App(id.clone()))
+}
+/// For text delivery require the app's own executable directory. A keyboard or
+/// share extension cannot inherit its host's paste permission. Labels can collide.
+fn input_bundle(apps: &[Named], path: &str) -> Option<String> {
+    let (parent, file) = plain(path).rsplit_once('/')?;
+    if !parent.starts_with('/') || !parent.ends_with(".app") || matches!(file, "" | "." | "..")
+        || parent == "/System/Library/CoreServices/SpringBoard.app" {
+        return None;
+    }
+    let mut found = None;
+    for (_, id, folder) in apps {
+        if plain(folder).trim_end_matches('/') != parent { continue; }
+        if id.is_empty() || id.contains('\0') || found.is_some_and(|other: &String| other != id) {
+            return None;
+        }
+        found = Some(id);
+    }
+    found.cloned()
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+
+    #[test]
+    fn input_uses_the_process_even_when_names_collide() {
+        let apps = vec![
+            ("메모".into(), "first.app".into(), "/private/var/A/Notes.app/".into()),
+            ("메모".into(), "second.app".into(), "/var/B/Notes.app".into()),
+        ];
+        assert_eq!(resolve(&apps, "메모"), None);
+        assert_eq!(input_bundle(&apps, "/var/A/Notes.app/Notes").as_deref(), Some("first.app"));
+        assert_eq!(input_bundle(&apps, "/private/var/B/Notes.app/Notes").as_deref(), Some("second.app"));
+    }
+
+    #[test]
+    fn input_refuses_unknown_ambiguous_and_embedded_programs() {
+        let mut apps = vec![("notes".into(), "first.app".into(), "/var/A/Notes.app".into())];
+        for path in [
+            "/var/A/Notes.app/PlugIns/Share.appex/Share", "/var/A/Notes.app2/Notes",
+            "/var/A/Notes.app/", "/var/A/Notes.app/..", "/var/B/Notes.app/Notes",
+            "/System/Library/CoreServices/SpringBoard.app/SpringBoard", "",
+        ] {
+            assert_eq!(input_bundle(&apps, path), None);
+        }
+        apps.push(("other".into(), "other.app".into(), "/private/var/A/Notes.app".into()));
+        assert_eq!(input_bundle(&apps, "/var/A/Notes.app/Notes"), None);
+    }
 }
 // Only an explicit lookup retries an unavailable read. A successful list,
 // including an empty one, is definitive. Leave time for activation inside
@@ -135,6 +186,24 @@ pub unsafe extern "C" fn flight_resolve_application(names:*mut FlightNames, devi
         resolve(&kept.as_ref()?.1,name)
     });
     found.map(c_string).unwrap_or(std::ptr::null_mut())
+}
+/// The local input route for a PID already observed by the foreground monitor.
+/// Caller must recheck that PID after this lookup, before sending any input.
+/// # Safety
+/// Both handles are live. The caller frees the answer with rr_string_free.
+#[no_mangle]
+pub unsafe extern "C" fn flight_front_bundle(names:*mut FlightNames, device:*mut RRDevice, pid:i32)->*mut c_char {
+    let (Some(list), Some(link)) = (unsafe { names.as_ref() }, unsafe { device.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    if pid <= 0 { return std::ptr::null_mut(); }
+    let Some(path) = program(link, pid as u32) else { return std::ptr::null_mut(); };
+    let mut kept = list.0.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.is_none() {
+        *kept = fetch(link, 1500).map(|apps| (Instant::now(), apps));
+    }
+    kept.as_ref().and_then(|(_,apps)| input_bundle(apps, &path))
+        .map(c_string).unwrap_or(std::ptr::null_mut())
 }
 /// The label of the app that `pid` belongs to, for the owner's own report when
 /// the AI runs on this phone. Null when it can't tell.

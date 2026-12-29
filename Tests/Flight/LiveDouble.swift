@@ -156,6 +156,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("--test-korean-issue") { SoriInputIssue.last = .interrupted }
         // Each test starts from nothing, whatever ran before it.
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         // Unfinished setup starts a check by itself.

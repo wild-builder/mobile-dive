@@ -20,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 } > "$work/Session.swift"
 swiftc -swift-version 5 -parse-as-library iOS/App/KoreanKeys.swift Tests/Flight/KoreanKeysTests.swift -o "$work/keys"
 "$work/keys"
-swiftc -D DEBUG -swift-version 5 -parse-as-library iOS/App/{KoreanEntry,KoreanKeys,KoreanGrid,LaunchName,OwnerWords,Direct,PhoneMove,PhoneSetting,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction,CallMemory}.swift Tests/WildBuilder/KoreanSessionChecks.swift "$work/Session.swift" -o "$work/check"
+swiftc -D DEBUG -swift-version 5 -parse-as-library iOS/App/{KoreanEntry,KoreanKeys,KoreanGrid,KoreanLatin,KoreanTyping,SoriInputIssue,LaunchName,OwnerWords,Direct,PhoneMove,PhoneSetting,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction,CallMemory}.swift Tests/WildBuilder/KoreanSessionChecks.swift "$work/Session.swift" -o "$work/check"
 "$work/check"
 swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,SessionNotices}.swift Tests/Flight/Notices.swift -o "$work/notices"
 "$work/notices"

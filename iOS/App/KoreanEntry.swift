@@ -38,8 +38,12 @@ enum KoreanEntry {
         if bundle=="com.apple.mobilenotes" || bundle=="com.iwilab.KakaoTalk" || bundle==chatGPT {
             return .clipboard
         }
-        guard line.count<=32,let keys=KoreanKeys(line),keys.keys.count<=80 else {return nil}
+        guard line.count<=32,let keys=KoreanKeys(line,allowLatin:true),keys.keys.count<=80 else {return nil}
         return .keyboard(keys)
+    }
+
+    static func limitExceeded(_ line:String)->Bool {
+        line.count>32 || (KoreanKeys(line,allowLatin:true)?.keys.count ?? 0)>80
     }
 
     static func alias(_ raw:String)->(bundle:String,labels:[String])? {

@@ -13,24 +13,25 @@ TEXT = "한국어 명령과 문장 분할·길이 제한"
 GUARD = "대상 앱 확인과 중복 입력 방지"
 RULES = {
     PASTE: r"paste|clipboard|mobilenotes|kakaotalk|com\.openai\.chat|chatDraft|draftTest|붙여넣기|카카오톡",
-    KEYS: r"keyboard|Korean(Keys|Grid)|typeKorean|Coupang|NaverSearch|쿠팡|네이버|두벌식",
+    KEYS: r"keyboard|Korean(Keys|Grid|Latin|Typing)|typeKorean|Coupang|NaverSearch|쿠팡|네이버|두벌식",
     TEXT: r"computer\.text|Korean(Line|Entry)|Hangul|한글|phoneGesture|FlightPolicy\.steps|"
           r"precomposed|utf8\.count|line\.count|keys\.count|LaunchName\.reserved",
-    GUARD: r"frontPID|foreground|driver\.(current|resolve|name|issue)|revision\s*[!=]=|lastKoreanLine|"
+    GUARD: r"frontPID|foreground|input_bundle|driver\.(current|resolve|name|bundle|issue)|revision\s*[!=]=|lastKoreanLine|"
            r"replay|command_id|deadline|stopAt|\.uncertain|flight_front|TapReceipt|func (deliver|issue)\(",
 }
 FOLLOW_UP = {
     PASTE: "메모·카카오톡·공식 ChatGPT에서만 한 번 붙여넣고, 불확실한 입력을 재시도하지 않으며 ChatGPT 전송 전에 새 화면을 확인하는지",
-    KEYS: "영문·숫자 자판 전환과 32자·80키 제한이 유지되는지",
+    KEYS: "영문 대소문자, 숫자판·기호판 전환과 32자·80키 제한이 유지되는지",
     TEXT: "완성형 한 줄과 4,096바이트 한도를 지키는지",
     GUARD: "앱 전환·시간 초과·명령 재수신 시 중복 입력을 막는지",
 }
 # Never include arbitrary PR paths in a comment.
 EVIDENCE = {"iOS/App/" + name for name in (
-    "KoreanEntry.swift", "KoreanKeys.swift", "KoreanGrid.swift", "KeyboardLayouts.json",
+    "KoreanEntry.swift", "KoreanKeys.swift", "KoreanGrid.swift", "KoreanLatin.swift", "KoreanTyping.swift", "KeyboardLayouts.json",
     "TypingLayout.swift", "LaunchName.swift", "PhoneSession.swift", "FlightLive.swift",
     "FlightDriver.swift", "FlightPolicy.swift", "TapReceipt.swift", "PilotAction.swift", "Bridge.h",
 )} | {
+    "iOS/Native/Names.rs", "iOS/Native/Context.h",
     "iOS/Vendor/RoamRun/RoamRunDevice/src/lib.rs",
     "iOS/Vendor/RoamRun/RoamRunDevice/include/roamrun_device.h",
 }
@@ -75,7 +76,7 @@ def render(base: str, head: str, tests: str) -> str:
             checks_changed = True
         if not path.startswith("iOS/"):
             continue
-        if file.name in ("KoreanGrid.swift", "KoreanKeys.swift", "KeyboardLayouts.json", "TypingLayout.swift"):
+        if file.name in ("KoreanGrid.swift", "KoreanKeys.swift", "KoreanLatin.swift", "KoreanTyping.swift", "KeyboardLayouts.json", "TypingLayout.swift"):
             impacts[path] = {KEYS}
         elif file.name == "KoreanEntry.swift":
             impacts[path] = {TEXT, PASTE, KEYS}

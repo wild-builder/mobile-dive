@@ -79,8 +79,8 @@ def support(t):
               'In Notes, KakaoTalk and ChatGPT, SoriDive pastes one line containing Korean at a time, up to 4,096 UTF-8 bytes. This replaces your clipboard and may sync it to other Apple devices. iOS may request paste permission.'),
             t('ChatGPT에서 기존 대화의 제목을 말하고 “이번 주 QA 결과를 A/B로 비교해 달라고 입력만 해 줘”라고 요청하세요. AI가 잘못 전송할 수 있으니 대화와 초안을 지켜보고 전송은 따로 요청하세요.',
               'Name an existing ChatGPT conversation and ask for a draft only. For example, “이번 주 QA 결과를 A/B로 비교해 달라고 입력만 해 줘.” AI can send by mistake. Watch the conversation and check the draft before asking to send.'),
-            t('쿠팡이나 네이버에서는 iPhone을 세로로 들고 한국어 표준 두벌식 자판을 전체 너비로 여세요. 한글 음절, 숫자, 공백을 사용해 32자와 80타 이내로 검색하세요. 자판을 인식하지 못하면 입력을 멈춥니다.',
-              'For Coupang or NAVER, use the full-width standard Korean two-set keyboard in portrait. Keep searches to Korean syllables, digits and spaces within 32 characters and 80 keystrokes. Typing stops if the keyboard is not recognized.'))),
+            t('쿠팡과 네이버 등에서는 iPhone을 세로로 들고 한국어 표준 두벌식 자판을 전체 너비로 여세요. 검색어는 한글을 포함해 32자, 80타 이내로 말하세요. 빌드 72부터 영문과 기호 17개도 섞을 수 있습니다. 영문을 쓸 때는 지구본 키로 영어(미국)와 한국어를 오갈 수 있어야 합니다. 자판을 확인하지 못하면 입력이 멈춥니다. 설정 → 한글 자동 입력에서 최근에 멈춘 이유를 확인하세요.',
+              'For Coupang, NAVER and other apps, use the full-width standard Korean two-set keyboard in portrait. Include Korean in your query and stay within 32 characters and 80 keystrokes. Build 72 adds English and 17 symbols. For mixed text the globe key must switch between Korean and English (US). If keyboard detection fails, typing stops. Check Settings → Automatic Korean input for the latest issue.'))),
         ('fix', t('연결 문제 해결', 'Troubleshoot a connection'), paragraphs(
             t('개발자 모드가 보이지 않으면 앱에서 먼저 연결을 시작하세요. 앱을 열어 둔 채 10초 기다렸다가 설정 앱을 완전히 닫고 다시 여세요.',
               'If Developer Mode is missing, start pairing in SoriDive. Leave it open for ten seconds, then close Settings from the app switcher and reopen it.'),

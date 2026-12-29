@@ -5127,17 +5127,6 @@
         }
       }
     },
-    "Skydive chooses how to enter Korean for each app. No special words or keyboard settings are needed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skydive가 앱에 맞춰 한글 입력 방식을 골라요. ‘받아쓰기’나 ‘입력 끝’을 따로 말할 필요가 없어요."
-          }
-        }
-      }
-    },
     "Skydive couldn’t connect. Check your connection and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -7217,17 +7206,6 @@
         }
       }
     },
-    "Use Korean syllables, digits and spaces. Up to 32 characters and 80 keystrokes.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "완성된 한글에 숫자와 공백을 섞어 쓸 수 있어요. 최대 32자, 키 입력 80회까지 지원해요."
-          }
-        }
-      }
-    },
     "Use Xcode? Connecting this iPhone to it once also updates the files.": {
       "extractionState": "manual",
       "localizations": {
@@ -8258,6 +8236,160 @@
           "stringUnit": {
             "state": "translated",
             "value": "1센트 미만"
+          }
+        }
+      }
+    },
+    ".,?!-/:;()&@#%*+=": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".,?!-/:;()&@#%*+="
+          }
+        }
+      }
+    },
+    "Check before trying again": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 요청하기 전에 확인해 주세요"
+          }
+        }
+      }
+    },
+    "Check which app is open and focus the intended field again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면이나 앱이 바뀌었어요. 입력할 앱과 입력란을 다시 확인해 주세요."
+          }
+        }
+      }
+    },
+    "Focus the text field and wait for the full keyboard to appear before speaking again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자판을 찾지 못했어요. 입력란을 누르고 자판 전체가 뜬 뒤 다시 말씀해 주세요."
+          }
+        }
+      }
+    },
+    "For USB 케이블 or 한글 Pro, make sure the globe switches between Korean and English (US).": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“USB 케이블”, “한글 Pro”처럼 입력하려면 지구본 키로 한국어와 영어(미국) 자판을 오갈 수 있어야 해요."
+          }
+        }
+      }
+    },
+    "Last input issue": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 입력이 멈춘 이유"
+          }
+        }
+      }
+    },
+    "Mix Korean and English": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한글과 영문 함께 쓰기"
+          }
+        }
+      }
+    },
+    "Mix Korean, English, digits and symbols in up to 32 characters and 80 keystrokes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한글, 영문, 숫자, 공백과 기호를 섞어 쓸 수 있어요. 최대 32자, 자판 기준 80타까지 지원해요."
+          }
+        }
+      }
+    },
+    "Shorten the query to 32 characters and 80 keystrokes or fewer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검색어가 너무 길어요. 32자 이내로, 자판 기준 80타를 넘지 않게 줄여 주세요."
+          }
+        }
+      }
+    },
+    "Skydive chooses how to enter Korean for each app. Say what you want to type in one request.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱에 맞춰 입력 방식을 선택해요. 입력할 문장을 한 번에 말씀해 주세요."
+          }
+        }
+      }
+    },
+    "Some text may already be in the field. Check the draft before asking again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "입력이 중단됐어요. 일부 글자가 이미 입력됐을 수 있으니 입력란을 먼저 확인해 주세요."
+          }
+        }
+      }
+    },
+    "Supported symbols": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "입력할 수 있는 기호"
+          }
+        }
+      }
+    },
+    "Use complete Korean syllables and supported symbols. Emoji and separate Korean letters aren’t supported on this keyboard.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지원하지 않는 문자가 있어요. 이모지나 낱자 대신 완성된 한글과 아래 기호를 사용해 주세요."
+          }
+        }
+      }
+    },
+    "Use the standard Korean keyboard and English (US). Check that the globe switches between them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자판 전환을 확인하지 못했어요. 한국어 표준 자판과 영어(미국) 자판을 지구본 키로 전환할 수 있는지 확인해 주세요."
           }
         }
       }

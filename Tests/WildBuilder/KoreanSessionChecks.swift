@@ -13,11 +13,23 @@ extension SessionChecks {
         }
         fill(200,435,400,870,0.13)
         fill(200,220,400,440,0.82)
-        for (row,count) in [10,layer=="digits" ? 10:9,7].enumerated() {
+        let numeric=layer=="digits" || layer=="symbols"
+        for (row,count) in [10,numeric ? 10:9,numeric ? 5:7].enumerated() {
             for key in 0..<count {
-                let x=Int((200+(Double(key)-Double(count-1)*0.5)*39.2).rounded())
+                let pitch=numeric && row==2 ? 55.2:39.2
+                let x=Int((200+(Double(key)-Double(count-1)*0.5)*pitch).rounded())
                 let y=616+54*row
-                fill(x,y,33,42,0.35)
+                fill(x,y,Int(pitch)-6,42,0.35)
+                if numeric {
+                    switch (row,key) {
+                    case (0,9): fill(x,y,10,layer=="symbols" ? 6:16,1)
+                    case (1,3): fill(x,y,layer=="symbols" ? 11:3,layer=="symbols" ? 4:14,1)
+                    case (2,2): fill(x,y,9,16,1)
+                    case (2,3): fill(x,y,3,16,1)
+                    default: fill(x,y,11,16,1)
+                    }
+                    continue
+                }
                 let vertical=row==1 && key==8
                 let horizontal=layer=="ko" && row==2 && key==6
                 fill(x,y,vertical ? 2:16,horizontal ? 2:16,1)
@@ -72,11 +84,107 @@ extension SessionChecks {
                 if mode=="timeout" {s.now+=30}
                 if mode=="lost-grid" {s.frame=blank}
             }
-            let text=mode=="unsupported" ? "한글!" : mode=="too-long" ? String(repeating:"가",count:33):"주방 세제"
+            let text=mode=="unsupported" ? "한글🍎" : mode=="too-long" ? String(repeating:"가",count:33):"주방 세제"
             let ok=try await s.deliver(.text(text),id:s.ticket)
             precondition(!ok && driver.pasted.isEmpty && driver.attempts<=1)
         }
         print("Shopping: Coupang and NAVER mock destinations, digits, globe, replay and interruption checks passed with zero paste calls")
+    }
+    static func recoveryInputChecks(_ fixture:CGImage) async throws {
+        let ko=board("ko"),digits=board("digits"),symbols=board("symbols")
+        func search(_ frame:CGImage)->TestSession {
+            let s=TestSession()
+            s.driver!.foreground="Other"
+            s.frame=frame
+            return s
+        }
+        // A missing keyboard has written nothing. An explicit retry must work,
+        // even when the next keyboard animation exceeds the old 850 ms limit.
+        let retry=search(fixture)
+        let absent=try await retry.deliver(.text("가"),id:retry.ticket)
+        precondition(!absent && retry.lastKoreanLine==nil && SoriInputIssue.last == .keyboard)
+        precondition(retry.driver!.attempts==0 && retry.driver!.pasted.isEmpty)
+        let arrival=Task { @MainActor in
+            try await Task.sleep(for:.milliseconds(1000))
+            retry.frame=ko
+        }
+        let arrived=try await retry.deliver(.text("가"),id:retry.ticket)
+        try await arrival.value
+        precondition(arrived && SoriInputIssue.last==nil && retry.driver!.attempts==2)
+        let duplicate=try await retry.deliver(.text("가"),id:retry.ticket)
+        precondition(!duplicate && retry.driver!.attempts==2)
+
+        // Receipt latency must not reduce the replay window. Even a lost
+        // receipt for the first key means it could have reached the editor.
+        for outcome in [TestDriver.Outcome.sent,.uncertain] {
+            let s=search(ko),d=s.driver!
+            d.result=outcome
+            d.onTap={_,_ in if d.attempts==0 {s.now+=4}}
+            let ok=try await s.deliver(.text("가"),id:s.ticket)
+            precondition(ok==(outcome == .sent))
+            let attempts=d.attempts
+            s.now+=17
+            let replay=try await s.deliver(.text("가"),id:s.ticket)
+            precondition(!replay && attempts==d.attempts && d.pasted.isEmpty)
+            s.now+=4
+            d.result = .sent
+            let later=try await s.deliver(.text("가"),id:s.ticket)
+            precondition(later && d.attempts==attempts+2)
+        }
+        let words=String(repeating:"오늘",count:20)
+        for mode in ["localized","clone","blank","moved"] {
+            let s=search(fixture),d=s.driver!
+            d.foreground=mode=="localized" ? "Notes": "메모"
+            d.exactID=mode=="clone" ? "com.apple.mobilenotes.other" : "com.apple.mobilenotes"
+            if mode=="blank" {d.onLookup={s.frame=sample([],light:false)}}
+            if mode=="moved" {d.onLookup={d.top=77}}
+            let ok=try await s.deliver(.text(words),id:s.ticket)
+            precondition(ok==(mode=="localized") && d.attempts==0 && d.pasted==(ok ? [words]:[]))
+            if !ok {precondition(SoriInputIssue.last == (mode=="clone" ? .length : .destination))}
+        }
+        for mode in ["unsupported","wrong-language","stale"] {
+            let s=search(ko),d=s.driver!
+            let text=mode=="unsupported" ? "가🍎" : mode=="wrong-language" ? "가 Pro":"가"
+            d.onTap={x,y in
+                if mode=="wrong-language" {
+                    precondition(x<0.13 && y>0.93,"only the globe before a verified transition")
+                    s.frame=board("english")
+                } else {s.lastFrameAt=0}
+            }
+            let ok=try await s.deliver(.text(text),id:s.ticket)
+            precondition(!ok && d.pasted.isEmpty && d.attempts==(mode=="unsupported" ? 0:1))
+            if mode=="stale" {
+                precondition(SoriInputIssue.last == .interrupted)
+                s.lastFrameAt=1e9
+                let replay=try await s.deliver(.text(text),id:s.ticket)
+                precondition(!replay && d.attempts==1)
+            } else {
+                precondition(s.lastKoreanLine==nil && SoriInputIssue.last == (mode=="unsupported" ? .characters : .layout))
+            }
+        }
+        for app in ["Other","메모","카카오톡"] {
+            let s=search(ko),d=s.driver!
+            d.foreground=app
+            var numeric=false
+            d.onTap={x,y in
+                precondition(y<0.84 || x<0.70,"do not tap Search/Return")
+                if x<0.10 && y>0.85 && y<0.92 {numeric.toggle();s.frame=numeric ? digits:ko}
+                if numeric && x<0.10 && y>0.80 && y<0.85 {s.frame=symbols}
+            }
+            s.perform={try await s.deliver($0,id:s.ticket)}
+            s.present()
+            let text="가 1.5%"
+            let actions:[[String:Any]]=[
+                ["op":"ready","command_id":"query","command":["type":"computer.text","text":text]],
+                ["op":"ready","command_id":"return","command":["type":"computer.press","key":"enter"]],
+                ["op":"ready","command_id":"touch","command":["type":"computer.click","x":621,"y":891]]
+            ]
+            try await s.message(["type":"computer.commands","updates":actions])
+            precondition(s.receipts["query"]?["status"] as? String=="succeeded")
+            for id in ["return","touch"] {precondition(s.receipts[id]?["status"] as? String=="failed")}
+            precondition(!numeric && d.pasted==(app=="Other" ? []:[text]) && d.attempts==(app=="Other" ? 10:0))
+        }
+        print("PASS delayed keyboard, explicit retry, stale screen, exact destination, mixed preflight, symbol layers and same-packet guards")
     }
     static func chatChecks(_ fixture:CGImage) async throws {
         let prompt=String(repeating:"이 대화의 API v2.0 & Swift/C++ (#1) 변경을 QA@team 기준으로 정리해 줘! [비중 25%] ",count:6)

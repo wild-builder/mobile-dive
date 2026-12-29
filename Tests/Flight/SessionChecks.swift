@@ -109,6 +109,7 @@ import zlib
         let test = TestSession()
         test.frame=fixture
         try await shoppingChecks(fixture)
+        try await recoveryInputChecks(fixture)
         precondition(ScreenFrame.hasContrast(fixture))
         test.perform = { gesture in try await test.deliver(gesture,id:test.ticket) }
         test.onError = {_ in test.ended = true}
@@ -490,6 +491,13 @@ final class TestDriver {
     var top:Int32=42,foreground="카카오톡",pasted=[String]()
     var chatBundle="com.openai.chat"
     func name(of pid:Int32)async->String? {foreground}
+    var exactID:String?
+    var onLookup:(()->Void)?
+    func bundle(of pid:Int32)async->String? {
+        onLookup?()
+        if let exactID {return exactID}
+        return await resolve(foreground)
+    }
     func paste(_ line:KoreanLine,before:Double)async->Outcome {pasted.append(line.text);return result}
     enum Outcome {case changed,uncertain,sent}
     var reads=0,attempts=0,result=Outcome.sent,times=[Double]()

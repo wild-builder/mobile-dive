@@ -187,6 +187,17 @@ final class FlightDriver:@unchecked Sendable {
             return id
         }
     }
+    /// Resolve the observed process locally, without guessing from the last
+    /// launch or matching a possibly shared display name.
+    func bundle(of pid:Int32)async->String? {
+        await run(on:labels) { [self] in
+            guard !stopped,pid>0,let device=link.device,
+                  let raw=flight_front_bundle(names.list,device,pid) else {return nil}
+            defer {rr_string_free(raw)}
+            guard !stopped,let id=String(validatingCString:raw),!id.isEmpty else {return nil}
+            return id
+        }
+    }
     /// The app a process belongs to, for the report of the AI on this phone.
     func name(of pid:Int32)async->String? {
         await run(on:report) {[self] in

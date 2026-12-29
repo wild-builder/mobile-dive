@@ -397,6 +397,20 @@ import XCTest
         capture(app, "korean-input")
     }
 
+    func testKoreanInputHelp() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
+                       "--test-korean-issue", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.settings").tap()
+        button(app, "settings.korean").tap()
+        visible(app, "다시 요청하기 전에 확인해 주세요")
+        capture(app, "korean-interrupted")
+        app.swipeUp()
+        visible(app, "한글과 영문 함께 쓰기")
+        visible(app, "입력할 수 있는 기호")
+        capture(app, "korean-mixed")
+    }
+
     func testKoreanReconnecting() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "recovering",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")

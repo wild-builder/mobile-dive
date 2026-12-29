@@ -1001,61 +1001,51 @@ import AVFAudio
     /// Never send Return or fall back to a second method on an ambiguous tap.
     private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32) async throws ->FlightDriver.Delivery {
         guard let driver,let capture,let service=session else {return .changed}
-        let stopAt=now+min(25,4+Double(keys.keys.count)*0.48)
+        let stopAt=now+min(35,7+Double(keys.keys.count)*0.55)
+        var after=tapped
         func current()->Bool {
-            ready(id) && revision==view && pid==frontPID && service.alive && now<stopAt
+            ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
+                self.driver===driver && self.capture===capture && now<stopAt
         }
-        func keyboard(wait:Double,requireKorean:Bool,digits:Bool=false) async throws ->KoreanGrid? {
-            let until=now+wait
-            repeat {
-                try check(id)
-                guard current() else {return nil}
-                if let frame=capture.latestFrame,let grid=KoreanGrid.detect(frame,allowDigits:digits),
-                   digits ? grid.digits : (!requireKorean || grid.korean) {return grid}
-                try await Task.sleep(for:.milliseconds(65))
-            } while now<until
-            return nil
+        func read(_ digits:Bool)->KoreanGrid? {
+            // A freshly focused field or a previous key can replace the keyboard.
+            guard current(),capture.lastFrameAt>after,let frame=capture.latestFrame else {return nil}
+            return KoreanGrid.detect(frame,allowDigits:digits)
         }
-        func tap(_ point:CGPoint,on grid:KoreanGrid) async throws ->Bool {
+        func tap(_ point:CGPoint,_ grid:KoreanGrid) async throws ->Bool {
             try check(id)
             guard current(),let front=await driver.current(),front.valid,front.pid==frontPID,current() else {return false}
             try check(id)
-            // The foreground lookup may have waited for another request.
-            // A collapsed keyboard or changed input mode invalidates this tap.
-            guard let latest=capture.latestFrame,
-                  let visible=KoreanGrid.detect(latest,allowDigits:grid.digits),
-                  visible.digits==grid.digits,visible.korean==grid.korean,
-                  abs(visible.top-grid.top)<0.011,abs(visible.pitch-grid.pitch)<0.006
-                  else {return false}
+            // Revalidate after the async foreground lookup, including Shift,
+            // language and both symbol layers. A stale coordinate is unsafe.
+            guard let visible=read(grid.digits),
+                  visible.digits==grid.digits,visible.symbols==grid.symbols,
+                  visible.korean==grid.korean,visible.uppercase==grid.uppercase,
+                  visible.qwerty==grid.qwerty,
+                  abs(visible.top-grid.top)<0.011,abs(visible.pitch-grid.pitch)<0.006,
+                  point != grid.globe || visible.globe != nil else {return false}
+            after=now
             let result=await driver.issue(.tap(point.x,point.y),app:nil,before:min(stopAt,now+0.65))
             guard result == .sent,current() else {return false}
             inputCounts["keyboard-taps",default:0]+=1
-            try await Task.sleep(for:.milliseconds(78))
+            try await Task.sleep(for:.milliseconds(85))
             return true
         }
-        guard var grid=try await keyboard(wait:0.85,requireKorean:false) else {
+        switch try await KoreanTyping(active:current,read:read,tap:tap).enter(keys) {
+        case .noKeyboard:
             inputCounts["no-grid",default:0]+=1
+            SoriInputIssue.last = .keyboard
             return .changed
+        case .wrongLayout:
+            inputCounts["no-korean",default:0]+=1
+            SoriInputIssue.last = .layout
+            return .changed
+        case .interrupted:
+            inputCounts["keyboard-stopped",default:0]+=1
+            SoriInputIssue.last = .interrupted
+            return .uncertain
+        case .sent:return .sent
         }
-        if !grid.korean {
-            guard let globe=grid.globe,try await tap(globe,on:grid),
-                  let next=try await keyboard(wait:1.1,requireKorean:true) else {
-                inputCounts["no-korean",default:0]+=1
-                return .changed
-            }
-            grid=next
-        }
-        let points=grid.sequence(for:keys)
-        guard !points.isEmpty else {return .changed}
-        for stroke in points {
-            guard let visible=try await keyboard(wait:0.55,requireKorean:true,digits:stroke.digits),grid.matches(visible),
-                  try await tap(stroke.point,on:visible) else {
-                inputCounts["keyboard-stopped",default:0]+=1
-                return .uncertain
-            }
-            if stroke.changesLayer {try await Task.sleep(for:.milliseconds(145))}
-        }
-        return .sent
     }
 
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
@@ -1093,8 +1083,7 @@ import AVFAudio
             if case .open=command {
                 guard switches==0,requested==target else {return refuse("only open the draft app once")}
             } else {
-                guard switches==1,line != nil,let label=await driver.name(of:frontPID),
-                      await driver.resolve(label)==target else {return refuse("only one paste in the draft app")}
+                guard switches==1,line != nil,await driver.bundle(of:frontPID)==target else {return refuse("only one paste in the draft app")}
             }
         }
         #endif
@@ -1119,9 +1108,9 @@ import AVFAudio
             if let last=lastKoreanLine,last.ticket==id,last.view==view,last.digest==line.text.hashValue,now-last.at<20 {
                 return refuse("repeated Korean line")
             }
-            var destination:String?
-            if let label=await driver.name(of:frontPID) {destination=await driver.resolve(label)}
+            let destination=await driver.bundle(of:frontPID)
             guard let route=KoreanEntry.choose(line.text,in:destination) else {
+                SoriInputIssue.last = KoreanEntry.limitExceeded(line.text) ? .length : .characters
                 inputCounts["unsupported-line",default:0]+=1
                 return refuse("unsupported Korean keyboard input")
             }
@@ -1131,6 +1120,7 @@ import AVFAudio
             entry=route
             chatPaste=destination==KoreanEntry.chatGPT
             guard let front=await driver.current(),front.valid,front.pid==frontPID,pid==frontPID else {
+                SoriInputIssue.last = .destination
                 return refuse("Korean input destination changed")
             }
         }
@@ -1140,15 +1130,26 @@ import AVFAudio
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:line != nil ? 4:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
-        if chatPaste || draftTap {
-            guard session===service,let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {
+        if line != nil || draftTap {
+            guard session===service,self.driver===driver,self.capture===capture,
+                  let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {
+                SoriInputIssue.last = .destination
                 return refuse("draft screen unavailable")
             }
         }
         if command.navigation {arriving=deadline}
         let sent:FlightDriver.Delivery
         if let line,let entry {
-            lastKoreanLine=(id,view,line.text.hashValue,now)
+            // Start the replay window at completion. A delayed keyboard that
+            // never received text must not consume the owner's next request.
+            var mayHaveTyped=true
+            defer {
+                if mayHaveTyped,ticket==id {
+                    lastKoreanLine=(id,view,line.text.hashValue,now)
+                    service.fenceAfterPaste()
+                }
+            }
+            SoriInputIssue.last=nil
             switch entry {
             case .clipboard:
                 inputCounts["paste-attempt",default:0]+=1
@@ -1157,8 +1158,8 @@ import AVFAudio
                     // A paste receipt only describes dispatch. Never send from the
                     // same packet, even when iOS might be asking for permission.
                     chatDraft=(id,view)
-                    service.fenceAfterPaste()
                 }
+                if sent != .sent {SoriInputIssue.last = .interrupted}
                 if sent == .sent {
                     inputCounts["paste",default:0]+=1
                     inputCounts["paste-chars",default:0]+=line.text.count
@@ -1172,6 +1173,7 @@ import AVFAudio
                     inputCounts["keyboard-chars",default:0]+=line.text.count
                 }
             }
+            mayHaveTyped=sent != .changed
         } else {
             sent=await driver.issue(command,app:requested,before:deadline)
             if draftTap {

@@ -36,14 +36,21 @@ enum FlightPolicy {
         for other in ["ChatGPT", "com.openai.chat.other", "com.openai.Chat", "com.apple.mobilesafari"] {
             precondition(KoreanEntry.choose(mixed, in: other) == nil)
         }
-        for app: String? in ["com.coupang.Coupang", "com.nhncorp.NaverSearch", "unknown", nil] {
+        for app: String? in ["com.coupang.Coupang", "com.nhncorp.NaverSearch", "com.apple.mobilenotes.clone", "com.iwilab.KakaoTalk.other", "unknown", nil] {
             for (query, count) in [(characters, 64), (eighty, 80), ("아이폰 18", 10)] {
                 guard case .keyboard(let keys)? = KoreanEntry.choose(query, in: app) else {
                     preconditionFailure("Expected Korean keyboard route")
                 }
                 precondition(keys.keys.count == count)
             }
-            for invalid in [characters + "가", eighty + "1", "사과!", full] {
+            for query in ["USB 케이블", "아이폰 18 Pro", "메모 App 검색", "할인 12.5%", "책 2+1-3/4", "USB-C 2.0 허브", "가.,?!-/:;()&@#%*+=나"] {
+                guard case .keyboard(let keys)? = KoreanEntry.choose(query, in: app) else {
+                    preconditionFailure("Expected a single keyboard plan including punctuation and letters")
+                }
+                let letters = keys.keys.enumerated().compactMap { keys.latin.contains($0.offset) ? $0.element : nil }
+                precondition(String(letters) == query.filter { $0.isASCII && $0.isLetter })
+            }
+            for invalid in [characters + "가", eighty + "1", "사과🍎", full] {
                 precondition(KoreanEntry.choose(invalid, in: app) == nil)
             }
         }

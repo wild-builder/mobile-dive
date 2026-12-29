@@ -13,10 +13,27 @@ struct Suggestion: Identifiable {
 
 /// Instructions match the per-app input routes in KoreanEntry.swift, not a keyboard preference.
 struct KoreanInputGuide: View {
+    private func advice(_ issue:SoriInputIssue) -> LocalizedStringKey {
+        switch issue {
+        case .keyboard:return "Focus the text field and wait for the full keyboard to appear before speaking again."
+        case .layout:return "Use the standard Korean keyboard and English (US). Check that the globe switches between them."
+        case .characters:return "Use complete Korean syllables and supported symbols. Emoji and separate Korean letters aren’t supported on this keyboard."
+        case .length:return "Shorten the query to 32 characters and 80 keystrokes or fewer."
+        case .destination:return "Check which app is open and focus the intended field again."
+        case .interrupted:return "Some text may already be in the field. Check the draft before asking again."
+        }
+    }
+
     var body: some View {
         ChoicePage(title: "Automatic Korean input") {
             FlightTitle(title: String(localized: "Just ask in Korean"),
-                        words: String(localized: "Skydive chooses how to enter Korean for each app. No special words or keyboard settings are needed."))
+                        words: String(localized: "Skydive chooses how to enter Korean for each app. Say what you want to type in one request."))
+            if let issue=SoriInputIssue.last {
+                FlightSection(title: "Last input issue") {
+                    FlightRow(title: "Check before trying again", note: advice(issue), icon: "exclamationmark.circle")
+                        .accessibilityIdentifier("korean.issue")
+                }
+            }
             FlightSection(title: "Notes, KakaoTalk and ChatGPT", footer: "Pasting replaces the clipboard and may sync with your other Apple devices.") {
                 FlightRow(title: "Paste the whole line", note: "One line per request, up to 4,096 UTF-8 bytes. iOS may ask you to allow pasting.", icon: "doc.on.clipboard")
                 FlightRow(title: "Continue a ChatGPT conversation", note: "Name an existing chat. Mix Korean, English and symbols. Say whether to send or leave a draft.", icon: "bubble.left.and.bubble.right")
@@ -25,7 +42,9 @@ struct KoreanInputGuide: View {
             FlightSection(title: "Coupang, NAVER and other apps",
                           footer: "If the keyboard is not recognized, Skydive stops typing. It won’t use the clipboard instead.") {
                 FlightRow(title: "Type on the Korean keyboard", note: "Use the standard full-width two-set keyboard with the iPhone upright.", icon: "keyboard")
-                FlightRow(title: "Use short search terms", note: "Use Korean syllables, digits and spaces. Up to 32 characters and 80 keystrokes.", icon: "magnifyingglass")
+                FlightRow(title: "Use short search terms", note: "Mix Korean, English, digits and symbols in up to 32 characters and 80 keystrokes.", icon: "magnifyingglass")
+                FlightRow(title: "Mix Korean and English", note: "For USB 케이블 or 한글 Pro, make sure the globe switches between Korean and English (US).", icon: "globe")
+                FlightRow(title: "Supported symbols", note: ".,?!-/:;()&@#%*+=", icon: "number")
             }
             Examples()
         }
