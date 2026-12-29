@@ -14,7 +14,8 @@ CHECKS = {"SoriDive app", "SoriDive repository"}
 WORKFLOW = ".github/workflows/required-tests.yml"
 ACTIONS = 15368
 PROTECTED = ("AGENTS.md", ".github/workflows/", ".github/actions/", "Tools/WildBuilder/auto_merge.py",
-             "Tools/WildBuilder/weekly.sh", "Tools/WildBuilder/notify.py", "Tools/WildBuilder/impact.py")
+             "Tools/WildBuilder/weekly.sh", "Tools/WildBuilder/notify.py", "Tools/WildBuilder/impact.py",
+             "Tools/WildBuilder/open_prs.py")
 QUERY = """
 query($number:Int!) {
   repository(owner:"wild-builder", name:"mobile-dive") {

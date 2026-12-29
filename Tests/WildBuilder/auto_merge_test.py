@@ -84,10 +84,11 @@ class AutoMerge(unittest.TestCase):
         self.assertTrue(ready())
 
     def test_changed_automation_is_held(self):
-        with patch.object(policy.subprocess, "check_output",
-                          side_effect=[self.base.encode(), b".github/workflows/auto-merge.yml\0"]):
-            with self.assertRaises(policy.Hold):
-                policy.check_history(self.base, self.head, "feature/ci")
+        for path in [b".github/workflows/auto-merge.yml", b"Tools/WildBuilder/open_prs.py"]:
+            with self.subTest(path=path), patch.object(policy.subprocess, "check_output",
+                    side_effect=[self.base.encode(), path + b"\0"]):
+                with self.assertRaises(policy.Hold):
+                    policy.check_history(self.base, self.head, "feature/ci")
 
     def test_merge_exact_head_once_and_recheck_after_tests(self):
         for moved in [False, True]:
