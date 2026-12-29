@@ -2,7 +2,9 @@
 
 [원본 Mobile Dive](https://github.com/PallavAg/mobile-dive)에 한국어 입력 기능을 추가한 독립 포크입니다. 개발 기준은 [`wild` 브랜치](https://github.com/wild-builder/mobile-dive/tree/wild)이고, [`main`](https://github.com/wild-builder/mobile-dive/tree/main)은 원본 업데이트를 보관합니다.
 
-**실기기 기준 버전**은 [1.0 빌드 65](https://github.com/wild-builder/mobile-dive/tree/wb-1.0-b65)입니다. 이후 1.0 계열에서 검증을 마친 버전은 [`release/1.0`](https://github.com/wild-builder/mobile-dive/tree/release/1.0)에서 확인할 수 있습니다. 각 빌드의 소스는 `wb-1.0-b번호` 태그로 보관합니다.
+**소리다이브 2.0 안정 버전**은 [빌드 72](https://github.com/wild-builder/mobile-dive/tree/wb-2.0-b72)입니다. 계열별 검증 소스는 [`release/2.0`](https://github.com/wild-builder/mobile-dive/tree/release/2.0)과 [`release/1.0`](https://github.com/wild-builder/mobile-dive/tree/release/1.0)에 보관합니다.
+
+`wild`의 PR은 앱 검사와 저장소 검사를 통과해야 합니다. 병합을 미루려면 초안으로 만들거나 `hold` 라벨을 붙이세요. [자동 병합 대상 및 보류 조건](../Tools/WildBuilder/README.md#pr-필수-검사와-자동-병합)을 확인하세요.
 
 ## 한국어 입력
 

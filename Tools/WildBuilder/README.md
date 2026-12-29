@@ -51,6 +51,25 @@ git push -u origin HEAD
 gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --show-current)" --fill
 ```
 
+### PR 필수 검사와 자동 병합
+
+이 저장소의 `wild`에 병합하려면 최신 `wild`를 반영한 PR에서 두 [필수 검사](../../.github/workflows/required-tests.yml)가 모두 성공해야 합니다. GitHub의 [보호 규칙](https://github.com/wild-builder/mobile-dive/rules/30786726)이 수동 병합에도 적용됩니다.
+
+| 검사 | GitHub 호스팅 환경 | 범위 |
+| --- | --- | --- |
+| SoriDive app | Ubuntu 또는 macOS | 한글 11,172자 변환, 앱별 입력 경로, 터치 결과와 응답 시간 검사 |
+| SoriDive repository | Ubuntu | 주간 동기화와 충돌 대응, PR 병합 정책, 한국어 보고서와 알림, 프로젝트 준비와 서명 모의 검사, 릴리즈 브랜치와 태그 |
+
+앱 소스, 앱 테스트, 빌드 도구가 달라지면 macOS에서 `make test`를 실행해 통화와 터치 연결 복구, 정지 화면, 중복 명령, 오디오와 연결을 확인합니다. 한영 오류 문구와 개인정보 검사도 수행합니다. 문서, 웹사이트, 지정된 CI 파일만 바뀌면 Ubuntu에서 공통 검사를 실행합니다. 분류되지 않은 파일은 macOS 검사를 받습니다.
+
+[자동 병합 작업](../../.github/workflows/auto-merge.yml)은 기본 브랜치에 저장된 코드로 검사 결과와 현재 PR의 커밋을 대조합니다. 테스트 작업은 읽기 전용이며 병합 작업에서는 PR의 파일을 실행하지 않습니다.
+
+- 같은 저장소에서 `feature/*`, `fix/*` 또는 주간 작업이 만든 `sync/upstream-날짜-커밋` 브랜치로 PR을 만듭니다. 두 검사가 통과하면 병합 커밋으로 반영합니다. 동기화 PR은 해당 커밋의 한국어 보고서가 필요하고 병합 보류 의견이 있으면 중단합니다.
+- **아직 병합하고 싶지 않다면** 초안으로 열거나 `hold` 라벨을 붙입니다. 검토 준비로 전환하거나 라벨을 제거하면 필수 검사가 다시 실행됩니다. 외부 포크와 자동화 설정 변경은 직접 검토하고 병합합니다.
+- 변경 요청, 미해결 대화, 진행 중인 Codex 검토, 충돌 또는 검사 이후 변경된 커밋이 있으면 병합하지 않습니다. 검토 대기 시간이 끝나면 사유를 확인하고 [필수 검사](https://github.com/wild-builder/mobile-dive/actions/workflows/required-tests.yml)에서 **Re-run all jobs**를 선택합니다. 일부 작업만 재실행한 결과로는 자동 병합하지 않습니다.
+- `wild`가 먼저 갱신됐다면 작업 브랜치에서 `git fetch origin`, `git merge origin/wild`, `git push` 순으로 갱신합니다. 원본 동기화 PR의 후보가 바뀌었다면 두 검사를 다시 통과한 뒤 직접 검토하고 병합합니다.
+- 검사 결과와 보류 사유는 [병합 작업 기록](https://github.com/wild-builder/mobile-dive/actions/workflows/auto-merge.yml)에서 확인합니다. 실기기 통화, 서명, TestFlight 배포, `release/*` 및 `wb-*` 갱신은 이 자동화에 포함되지 않습니다.
+
 ### GitHub Actions 주간 점검
 
 매주 월요일 오전 9시 7분(한국 시간)에 [Mobile Dive upstream](https://github.com/wild-builder/mobile-dive/actions/workflows/weekly-upstream.yml)이 GitHub 호스팅 Ubuntu에서 실행됩니다. [워크플로](../../.github/workflows/weekly-upstream.yml)는 기본 브랜치 `wild`에서만 동작합니다. 릴리즈 전에는 Actions에서 **Run workflow**를 선택해 `wild`로 한 번 더 실행할 수 있습니다.
@@ -59,7 +78,7 @@ gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --
 2. 반영할 변경이 있으면 새 작업에서 양쪽 커밋을 재확인하고 `main`만 원본으로 전진시킵니다. 충돌, 이력 분기, 검토 중 커밋 변경, 원본의 워크플로 변경은 자동 처리를 중단합니다. 로그를 확인하고 아래 수동 절차로 검토합니다.
 3. `wild`에 반영이 필요하면 `sync/upstream-날짜-커밋`에 두 이력을 보존한 병합 커밋을 올리고 이 포크의 `wild`로 PR을 엽니다. 기존 PR이 있으면 재사용하며 닫힌 PR도 다시 열지 않습니다. PR 생성만 실패하면 브랜치는 남습니다. 권한을 확인하고 같은 원본 커밋으로 재실행하면 재시도합니다.
 
-쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 주간 작업은 PR을 승인하거나 병합하지 않으며 릴리즈와 기기 배포는 별도입니다.
+쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 한국어 보고서를 게시한 다음 별도 작업이 `actions: write`로 검증한 동기화 브랜치에서 필수 검사를 요청합니다. 봇이 생성한 PR도 같은 검사와 병합 정책을 따릅니다.
 
 ### 한글 입력 검토와 알림
 
@@ -129,6 +148,7 @@ bash Tests/WildBuilder/sync_test.sh
 bash Tests/WildBuilder/weekly_test.sh
 python3 -B Tests/WildBuilder/impact_test.py
 python3 -B Tests/WildBuilder/notify_test.py
+python3 -B Tests/WildBuilder/auto_merge_test.py
 bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
 bash Tests/WildBuilder/release_test.sh
 FLIGHT_FETCH_LOCKED=1 python3 Tools/WildBuilder/prepare.py

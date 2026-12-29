@@ -8,6 +8,8 @@
 
 ## 병합 전 확인
 
+<!-- 같은 저장소의 작업 PR은 필수 검사와 검토를 통과하면 자동 병합됩니다. 보류할 때는 초안 또는 hold 라벨을 사용하세요. -->
+
 - [ ] 대상이 `wild-builder/mobile-dive`의 `wild` 브랜치입니다.
 - [ ] 변경한 기능에 해당하는 [검사](https://github.com/wild-builder/mobile-dive/blob/wild/Tools/WildBuilder/README.md)를 실행했습니다.
 - [ ] 원본 동기화인 경우 원본의 커밋 이력을 보존하는 **Create a merge commit**을 사용합니다.
