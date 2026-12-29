@@ -1,0 +1,56 @@
+name: SoriDive PR checks
+on:
+  pull_request:
+    branches: [wild]
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled, edited]
+  # A GITHUB_TOKEN-created upstream PR may be awaiting workflow approval.
+  # The weekly job explicitly dispatches these checks on its verified branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soridive-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: SoriDive app
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Session, touch recovery, stale frames, audio and routing
+        run: make test
+      - name: Korean keyboard, input routes and localized errors
+        run: |
+          bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
+          bash Tests/WildBuilder/sori_faults.sh
+      - name: Privacy manifest and local diagnostics
+        run: |
+          python3 -B Tests/WildBuilder/privacy_test.py
+          python3 -B Tests/WildBuilder/local_privacy_test.py
+
+  repository:
+    name: SoriDive repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Offline sync, release and PR policy
+        run: |
+          bash Tests/WildBuilder/sync_test.sh
+          bash Tests/WildBuilder/weekly_test.sh
+          bash Tests/WildBuilder/release_test.sh
+          python3 -B Tests/WildBuilder/impact_test.py
+          python3 -B Tests/WildBuilder/notify_test.py
+          python3 -B Tests/WildBuilder/auto_merge_test.py
+      - name: Project preparation and simulated signing checks
+        run: |
+          python3 -B Tests/WildBuilder/prepare_test.py
+          python3 -B Tests/WildBuilder/control_signing_test.py

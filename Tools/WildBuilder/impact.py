@@ -116,11 +116,11 @@ def render(base: str, head: str, tests: str) -> str:
     elif tests == "unavailable":
         decision = "병합 보류 · 누락된 검사를 실행하세요."
     elif docs_only:
-        decision = "문서 변경을 확인한 뒤 병합할 수 있습니다."
+        decision = "필수 검사 통과 후 자동 병합 대상입니다."
     elif findings or limited:
         decision = "병합 보류 · 변경된 입력 경로를 검토하고 Mac과 실기기에서 검증하세요."
     else:
-        decision = "코드와 관련 회귀 테스트를 검토한 뒤 수동으로 병합하세요."
+        decision = "필수 검사와 코드 검토를 통과하면 자동 병합 대상입니다."
     count = f" · 변경 경로 {len(paths)}개" if names is not None else ""
     lines = [f"### 한글 입력 영향{count}", f"- **규칙 기반 분석** {assessment}"]
     evidence = sorted(EVIDENCE.intersection(impacts))[:4]
@@ -134,7 +134,7 @@ def render(base: str, head: str, tests: str) -> str:
     ]
     if not docs_only:
         lines.append("- **아이폰 확인 필요** 실제 통화에서 메모, 카카오톡 나와의 채팅, ChatGPT 기존 대화에 긴 문장이 한 번만 입력되는지 확인하세요. 카카오톡과 ChatGPT는 전송 없이 초안까지만, 쿠팡·네이버는 붙여넣기 요청 없이 검색어 입력까지만 확인하세요.")
-    lines.append("\nCodex 코드 검토는 별도입니다. 이 보고서는 자동 병합이나 배포를 실행하지 않습니다.")
+    lines.append("\n보류 의견이 표시되면 자동 병합을 중단합니다. 릴리즈 및 기기 배포는 별도로 결정합니다.")
     return "\n".join(lines)
 
 

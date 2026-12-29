@@ -101,3 +101,33 @@ jobs:
           UPSTREAM: ${{ needs.check.outputs.upstream }}
           RESULT: ${{ needs.korean.result }}
         run: python3 -B Tools/WildBuilder/notify.py "$PR_NUMBER" "$CANDIDATE" "$UPSTREAM" "$RESULT"
+
+  required-tests:
+    needs: [update, notify]
+    if: needs.notify.result == 'success' && needs.update.outputs.pr != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check the verified sync branch even for bot-created PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.update.outputs.pr }}
+          BRANCH: ${{ needs.update.outputs.branch }}
+          HEAD_SHA: ${{ needs.update.outputs.head }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$repo/pulls/$NUMBER")
+          [[ $(jq -r .state <<<"$pr") == open ]] || exit 0
+          [[ $BRANCH =~ ^sync/upstream-[0-9]{8}-[0-9a-f]{10}$ ]]
+          jq -e --arg head "$HEAD_SHA" --arg branch "$BRANCH" --arg name "$GITHUB_REPOSITORY" \
+             '.base.ref=="wild" and .head.repo.full_name==$name and .head.ref==$branch and .head.sha==$head' \
+             <<<"$pr" >/dev/null
+          file="$repo/contents/.github/workflows/required-tests.yml"
+          trusted=$(gh api "$file?ref=$GITHUB_SHA" --jq .sha)
+          [[ $trusted =~ ^[a-f0-9]{40}$ && $(gh api "$file?ref=$HEAD_SHA" --jq .sha) == "$trusted" ]]
+          gh workflow run required-tests.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
