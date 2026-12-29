@@ -14,6 +14,7 @@ private final class RTCDataChannel {
 }
 
 func checkStartupSignals() async throws {
+    await DisplayCheck.check()
     // Bound failures even if a readiness event was lost.
     let deadline = Task.detached {
         do { try await Task.sleep(for: .seconds(5)) } catch { return }
@@ -67,12 +68,63 @@ func checkStartupSignals() async throws {
     print("PASS early and late media, invalidation, channel opening, closure and cancellation")
 }
 
+// Session.sh supplies the real request and cancellation paths. No access
+// to a device, picker, captured content, or actual screen sharing.
+private enum UIApplication {
+    static let shared = UIApplicationState()
+    struct UIApplicationState { let isProtectedDataAvailable = true }
+}
+private typealias PhoneMedia = TestTracks
+@MainActor private final class DisplayCheck {
+    enum Stage { case live, ended }
+    final class Stream {
+        enum Kind { case screen }
+        var isCapturing = true, added = 0, removed = 0
+        func addStreamOutput(_ probe: TestTracks.Probe, type: Kind, sampleHandlerQueue: Int) throws { added += 1 }
+        func removeStreamOutput(_ probe: TestTracks.Probe, type: Kind) throws { removed += 1 }
+    }
+    let media: TestTracks? = TestTracks()
+    let capture: Stream? = Stream()
+    var probeTask: Task<Void, Never>?
+    var stage = Stage.live
+
+    static func check() async {
+        let test = DisplayCheck(), media = test.media!, stream = test.capture!
+        media.frame(at: 1)
+        test.requestDisplayCheck(after: 2, allowStill: true)
+        media.idle(3, now: 4)
+        await test.probeTask?.value
+        precondition(stream.added == 0 && media.stillAt == 3)
+        test.requestDisplayCheck(after: 5, allowStill: false)
+        media.idle(6, now: 7)
+        await test.probeTask?.value
+        precondition(stream.added == 1 && stream.removed == 1 && media.stillAt == 0)
+        test.requestDisplayCheck(after: 8, allowStill: true)
+        media.blank()
+        media.idle(9, now: 10)
+        await test.probeTask?.value
+        precondition(stream.added == 1 && media.stillAt == 0)
+        media.frame(at: 11)
+        test.requestDisplayCheck(after: 12, allowStill: true)
+        test.probeTask?.cancel()
+        await test.probeTask?.value
+        precondition(stream.added == 1 && stream.removed == 1)
+        print("PASS display probe registration, idle, strict pixels, blank, timeout and cancellation")
+    }
+}
+
 private final class TestTracks {
+    struct Probe { init(_ media: TestTracks, after cutoff: Double) {} }
+    let videoQueue = 0
+    func blank() { discardDisplay() }
     private let lock = NSLock()
     private var firstTracks: AsyncStream<Void>.Continuation?
-    private var current: Int?, sink: Int? = 1, changed: Int?
-    private var audioAt = 0.0, videoAt = 0.0, peak = 0.0
+    private var current: Int?, sink: Int? = 1
+    private var changed: (@Sendable () -> Void)?
+    var pending: Int?, newest: Int?, checkingAfter: Double?, stillAt=0.0, now=0.0, allowStill=false
+    func idle(_ event:Double,now:Double) { self.now=now;confirmStill(at:event) }
+    var audioAt = 0.0, videoAt = 0.0, peak = 0.0
     var waiting: Bool { lock.withLock { firstTracks != nil } }
-    func frame() { lock.withLock { current = 1; if audioAt > 0 { firstTracks?.yield(()) } } }
+    func frame(at time:Double=1) { lock.withLock { current = 1; videoAt = time; if audioAt > 0 { firstTracks?.yield(()) } } }
     func audio() { lock.withLock { audioAt = 1; if current != nil { firstTracks?.yield(()) } } }
 }

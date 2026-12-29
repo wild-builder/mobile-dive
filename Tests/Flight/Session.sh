@@ -9,13 +9,17 @@ trap 'rm -rf "$work"' EXIT
 # stand-ins for WebRTC and the phone. No screen sharing, login or network.
 {
  sed '$d' Tests/Flight/SessionChecks.swift
- sed -n '/^    func fenceAfterPaste()/,/^    }$/p' iOS/App/PhoneSession.swift
- sed -n '/^    func changeView(/,/^    }$/p; /^    func fence()/,/^    }$/p; /^    func say(/,/^    }$/p; /^    func answer(/,/^    }$/p; /^    private func consent(/,/^    }$/p; /^    private func parting()/,/^    }$/p; /^    private func post(/,/^    }$/p; /^    private func rejectedText(/,/^    }$/p; /^    private func handle(/,/^    }$/p' iOS/App/PhoneSession.swift | sed 's/events?\.asking()/peek.asking()/'
+ sed -n '/^    func requireFreshFrame()/,/^    }$/p; /^    func requireRecoveryFrame(/,/^    }$/p; /^    private func confirmsRecovery(/,/^    }$/p; /^    private func sentDisplay(/,/^    }$/p' iOS/App/PhoneSession.swift
+ sed -n '/^    func changeView(/,/^    }$/p; /^    func fence()/,/^    }$/p; /^    private func frameSent(/,/^    }$/p; /^    func say(/,/^    }$/p; /^    func answer(/,/^    }$/p; /^    private func consent(/,/^    }$/p; /^    private func parting()/,/^    }$/p; /^    private func post(/,/^    }$/p; /^    private func rejectedText(/,/^    }$/p; /^    private func handle(/,/^    }$/p' iOS/App/PhoneSession.swift | sed 's/events?\.asking()/peek.asking()/'
  sed -n '/^    private func koreanFront(/,/^    }$/p; /^    private func typeKorean(/,/^    }$/p; /^    private func deliver(/,/^    }$/p' iOS/App/FlightLive.swift | sed 's/private func deliver/func deliver/'
  echo '}'
  sed -n '/^private final class LiveEvents:/,/^}$/p' iOS/App/PhoneSession.swift
  sed '$d' Tests/Flight/StartupSignals.swift
+ sed -n '/^    func waiting(for cutoff:/,/^    }$/p; /^    private func discardDisplay()/,/^    }$/p; /^    func checkDisplay(/,/^    }$/p; /^    private func confirmStill(/,/^    }$/p' iOS/App/Capture.swift
  sed -n '/^    func waitForTracks()/,/^    }$/p; /^    @discardableResult func invalidate()/,/^    }$/p' iOS/App/Capture.swift
+ echo '}'
+ echo 'extension DisplayCheck {'
+ sed -n '/^    func requestDisplayCheck(.* {$/,/^    }$/p' iOS/App/Capture.swift
  echo '}'
 } > "$work/Session.swift"
 swiftc -swift-version 5 -parse-as-library iOS/App/KoreanKeys.swift Tests/Flight/KoreanKeysTests.swift -o "$work/keys"

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreFoundation
 import Foundation
 
 /// The steps a model may ask for, and what each one is on this phone. Anything
@@ -26,9 +27,12 @@ enum PhoneMove: Equatable {
             return .refused("The arguments weren't valid.")
         }
         func text(_ key: String) -> String { (body[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        func part(_ key: String) -> Double? {
+        func part(_ key: String, in fields: [String: Any]? = nil) -> Double? {
             let whole = key.hasSuffix("x") ? size.0 : size.1
-            guard let n = (body[key] as? NSNumber)?.doubleValue, n.isFinite, (0...whole).contains(n) else { return nil }
+            guard let value = (fields ?? body)[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                  whole.isFinite, whole > 0 else { return nil }
+            let n = value.doubleValue
+            guard (0...whole).contains(n) else { return nil }
             return min(n / whole, 0.999)
         }
         switch name {
@@ -36,9 +40,8 @@ enum PhoneMove: Equatable {
             guard let x = part("x"), let y = part("y") else { return .refused("x and y must be on the picture.") }
             guard let more = body["then"] as? [[String: Any]], !more.isEmpty else { return .tap(x, y) }
             let rest = more.prefix(40).map { next -> CGPoint? in
-                guard let u = (next["x"] as? NSNumber)?.doubleValue, let v = (next["y"] as? NSNumber)?.doubleValue,
-                      (0...size.0).contains(u), (0...size.1).contains(v) else { return nil }
-                return CGPoint(x: min(u / size.0, 0.999), y: min(v / size.1, 0.999))
+                guard let u = part("x", in: next), let v = part("y", in: next) else { return nil }
+                return CGPoint(x: u, y: v)
             }
             guard !rest.contains(nil) else { return .refused("Every x and y must be on the picture.") }
             return .taps([CGPoint(x: x, y: y)] + rest.compactMap { $0 })
@@ -55,8 +58,12 @@ enum PhoneMove: Equatable {
             // The finger moves the other way: to see what is further down, it moves up.
             let way = text("direction")
             guard ["down", "up", "right", "left"].contains(way) else { return .refused("direction is down, up, left or right.") }
+            let x = part("x"), y = part("y")
+            guard body["x"] == nil || x != nil, body["y"] == nil || y != nil else {
+                return .refused("The scroll target must be on the picture.")
+            }
             let (a, b) = Gesture.stroke(far, ahead: ["down", "right"].contains(way), sideways: ["left", "right"].contains(way),
-                                        at: part("y").map { CGPoint(x: part("x") ?? 0.5, y: $0) })
+                                        at: CGPoint(x: x ?? 0.5, y: y ?? 0.5))
             return .gestures([.drag(a.x, a.y, b.x, b.y, 0.16)])
         case "drag":
             guard let x = part("from_x"), let y = part("from_y"), let u = part("to_x"), let v = part("to_y"), x != u || y != v else {
@@ -64,7 +71,7 @@ enum PhoneMove: Equatable {
             }
             // iOS ignores the first ten points of a movement up or down, so a wheel
             // would stop one number short.
-            let slip = abs(v - y) > abs(u - x) ? (v > y ? 0.0115 : -0.0115) : 0
+            let slip = body["wheel"] as? Bool == true && abs(v - y) > abs(u - x) ? (v > y ? 0.0115 : -0.0115) : 0
             return .gestures([.drag(x, y, u, min(max(v + slip, 0), 0.999), 0.4)])
         case "type_text":
             let text = body["text"] as? String ?? ""
@@ -224,6 +231,7 @@ enum PhoneMove: Equatable {
                  spot.merging(["seconds": ["type": "number", "description": "only if it has to be longer than about one second, up to 5"] as [String: Any]]) { $1 }, needs: ["target", "y", "x"]),
             tool("scroll", "Show more of a page or list. down shows what is further down.",
                  ["direction": choice(["down", "up", "left", "right"]), "amount": choice(["little", "half", "page"]),
+                  "x": number("horizontal center of the list or panel to scroll, " + across),
                   "y": number("the middle of what should scroll, if a keyboard, a panel or something else covers part of the screen, " + down)], needs: ["direction", "amount"]),
             tool("type_text", "Type plain text into the focused field.",
                  ["text": words("what to type"), "submit": ["type": "boolean", "description": "press Return afterwards"]], needs: ["text"]),
@@ -231,8 +239,9 @@ enum PhoneMove: Equatable {
             tool("press", "Press a button. back goes to the previous page. search opens Spotlight. home leaves the app, so only when the owner asks for the Home Screen.",
                  ["button": choice(["home", "back", "search", "app_switcher", "return", "delete"]), "times": number("for delete: how many characters")],
                  needs: ["button"]),
-            tool("drag", "Move something from one place to another: a slider, an item or a row. On a spinning wheel, such as a timer, the middle row is chosen. Start on the number you want, above or below the middle, and end on the middle row of the same wheel. If you can't see that number, start on the one nearest to it first. One wheel at a time.",
-                 ["from_y": number(down), "from_x": number(across), "to_y": number(down), "to_x": number(across)],
+            tool("drag", "Start on the visible slider thumb, text selection handle or item and drag to the desired position. For a spinning picker wheel, set wheel to true and drag the desired number to the middle row of the same wheel. If you can't see that number, start on the one nearest to it first.",
+                 ["from_y": number(down), "from_x": number(across), "to_y": number(down), "to_x": number(across),
+                  "wheel": ["type": "boolean", "description": "Only for a spinning picker wheel, such as a timer."]],
                  needs: ["from_y", "from_x", "to_y", "to_x"]),
             tool("wait", "Wait for a page that is still loading, then get the new screen.", ["seconds": ["type": "number"]], needs: ["seconds"]),
             tool("reply", "Tell the owner something, or ask a question. This is the only way to reach them. Call it when a request is done.", ["text": words("a few words")], needs: ["text"]),

@@ -115,6 +115,27 @@ extension SessionChecks {
         let duplicate=try await retry.deliver(.text("가"),id:retry.ticket)
         precondition(!duplicate && retry.driver!.attempts==2)
 
+        // A missing tap receipt may mean the first Korean key was delivered.
+        // Simulate a fresh screen after recovery, then replay the old packet
+        // with a dependent edit and Return. None may reach the phone.
+        let partial=search(ko),driver=partial.driver!
+        partial.perform={try await partial.deliver($0,id:partial.ticket)}
+        driver.result = .uncertain
+        let edit:[String:Any]=["op":"ready","command_id":"ko-failed","command":["type":"computer.text","text":"가방"]]
+        partial.present()
+        try await partial.message(["type":"computer.commands","updates":[edit]])
+        precondition(partial.touchRefreshes==1 && driver.attempts==1)
+        driver.result = .sent
+        partial.present()
+        let follow:[String:Any]=["op":"ready","command_id":"ko-follow","command":["type":"computer.text","text":"새 글"]]
+        let submit:[String:Any]=["op":"ready","command_id":"ko-submit","command":["type":"computer.press","key":"enter"]]
+        try await partial.message(["type":"computer.commands","updates":[edit,follow,submit]])
+        for id in ["ko-failed","ko-follow","ko-submit"] {
+            precondition(partial.receipts[id]?["status"] as? String=="failed")
+        }
+        precondition(driver.attempts==1 && partial.touchRefreshes==1 && driver.pasted.isEmpty)
+        print("Korean recovery: uncertain key, retry, dependent text and Return fail closed")
+
         // Receipt latency must not reduce the replay window. Even a lost
         // receipt for the first key means it could have reached the editor.
         for outcome in [TestDriver.Outcome.sent,.uncertain] {
@@ -123,6 +144,7 @@ extension SessionChecks {
             d.onTap={_,_ in if d.attempts==0 {s.now+=4}}
             let ok=try await s.deliver(.text("가"),id:s.ticket)
             precondition(ok==(outcome == .sent))
+            precondition(s.touchRefreshes == (outcome == .uncertain ? 1 : 0))
             let attempts=d.attempts
             s.now+=17
             let replay=try await s.deliver(.text("가"),id:s.ticket)
@@ -331,8 +353,12 @@ extension SessionChecks {
             precondition(s.receipts["prompt"]?["status"] as? String==(mode=="uncertain" ? "failed":"succeeded"))
             if mode=="draft" || mode=="uncertain" {continue}
             precondition(s.receipts["premature"]?["status"] as? String=="failed")
+            // frameSent also raises the command arrival fence. A stale picture
+            // predates the edit itself, even when delivered after rendering.
+            guard let editTime=s.captureCutoff else {preconditionFailure("Missing draft fence")}
             s.present()
-            s.sent=[(captured:mode=="stale" ? s.fenceAt-0.01:s.sentAt,at:s.sentAt)]
+            precondition(s.fenceAt > editTime)
+            s.sent=[(captured:mode=="stale" ? editTime-0.01:s.sentAt,at:s.sentAt)]
             if mode=="changed" {d.top=88}
             if mode=="hidden" {s.frame=sample([],light:false)}
             let next:[String:Any]

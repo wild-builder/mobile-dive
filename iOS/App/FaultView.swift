@@ -44,7 +44,7 @@ struct FaultSheet: View {
             }
             FlightSection(title: "Report",
                 footer: Brain.chosen == .phone
-                    ? "What you said, each step it took, setup steps, times, iPhone model and iOS version. Never pictures or accounts. Nothing is sent unless you share it."
+                    ? "Includes action types, text lengths, setup steps, timing, iPhone model and iOS version. Speech, typed text and screen contents are omitted. Only sent when you share it."
                     : "Setup steps, counts, sound levels, screen sizes, iPhone model and iOS version. Never names, accounts or what was on screen. Nothing is sent unless you share it.") {
                 ScrollView(.horizontal) {
                     Text(verbatim: report).font(.caption.monospaced()).privacySensitive().lineSpacing(4).textSelection(.enabled).padding(18)
