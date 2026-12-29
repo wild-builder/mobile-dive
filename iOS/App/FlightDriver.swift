@@ -1,3 +1,4 @@
+// Modified by Wild Builder for local recovery and sharing safeguards.
 import CoreGraphics
 import Foundation
 
@@ -163,15 +164,6 @@ final class FlightDriver:@unchecked Sendable {
             guard !stopped,context != nil else {return nil}
             resetReader()
             return read(1800)
-        }
-    }
-    /// iOS's helper hangs. A new one answers within a second.
-    func heal() async -> Bool {
-        await run(on:looks) { [self] in
-            guard !stopped,context != nil,let device=link.device else {return false}
-            let ended=flight_context_heal(device)
-            resetReader()
-            return ended
         }
     }
     /// The names of the controls in front. Only the AI on this phone asks.

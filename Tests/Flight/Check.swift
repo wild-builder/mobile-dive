@@ -1,3 +1,4 @@
+// Modified by Wild Builder for external AI sharing consent tests.
 import XCTest
 
 @MainActor final class UI: XCTestCase {
@@ -236,7 +237,7 @@ import XCTest
         XCTAssertFalse(app.staticTexts["Share your screen"].exists)
     }
     func testErrorRecoveryAndSharingCancel() {
-        let app = open("--test-paired","--test-signed-in","--test-error")
+        let app = open("--test-paired","--test-signed-in","--test-error","-AppleLanguages","(en)","-AppleLocale","en_US")
         defer { app.terminate() }
         if app.buttons["flight.skip"].exists { button(app,"flight.skip").tap() }
         if app.buttons["flight.dismiss"].exists {button(app,"flight.dismiss").tap()}
@@ -244,11 +245,40 @@ import XCTest
         button(app,"flight.start")
         capture(app,"ready")
         button(app,"flight.start").tap()
+        button(app,"Agree and continue").tap()
         visible(app,"Share your screen")
         capture(app,"sharing")
         let settings = app.buttons["flight.settings"].firstMatch
         XCTAssertTrue(!settings.exists || !settings.isHittable)
         button(app,"flight.stop").tap()
         button(app,"flight.start")
+    }
+    func testSharingConsentAndWithdrawal() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        button(app, "flight.start").tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.contains { $0.label.contains("OpenAI") })
+        button(app, "취소").tap()
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
+        button(app, "flight.start").tap()
+        button(app, "동의하고 계속").tap()
+        visible(app, "Share your screen")
+        button(app, "flight.stop").tap()
+        button(app, "flight.start").tap()
+        visible(app, "Share your screen")
+        button(app, "flight.stop").tap()
+        button(app, "flight.settings").tap()
+        button(app, "settings.privacy").tap()
+        visible(app, "소리다이브 개인정보 처리방침")
+        visible(app, "Wild Builder · 2026년 12월 29일")
+        button(app, "privacy.revoke").tap()
+        XCTAssertFalse(app.buttons["privacy.revoke"].exists)
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        button(app, "flight.done").tap()
+        button(app, "flight.start").tap()
+        button(app, "취소").tap()
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
     }
 }

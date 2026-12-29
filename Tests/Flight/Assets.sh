@@ -5,7 +5,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 mkdir -p build/FlightSourceLab
-work=$(mktemp -d "$PWD/build/FlightSourceLab/test.XXXXXXXX")
+# Swift driver uses a socket under TMPDIR, so keep the temporary path short.
+work=$(mktemp -d "/tmp/mobile-dive-assets.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 export TMPDIR="$work"
 unset FLIGHT_TEST_ASSETS

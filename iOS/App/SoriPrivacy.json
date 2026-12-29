@@ -1,0 +1,38 @@
+[
+  {
+    "ko": ["Wild Builder · 2026년 12월 29일", "소리다이브는 Wild Builder가 제공하는 독립 베타 앱입니다. 사용자가 허용한 화면과 음성을 바탕으로 iPhone을 조작합니다. 통화 화면과 음성을 Wild Builder 서버로 중계하지 않습니다."],
+    "en": ["Wild Builder · December 29, 2026", "SoriDive is an independent beta app by Wild Builder. It operates your iPhone with permission to share your screen and voice. Wild Builder does not relay call media through its servers."]
+  },
+  {
+    "ko": ["공유를 시작하기 전에", "전체 화면에는 대화, 알림, 다른 앱도 포함됩니다. 민감한 화면을 열기 전에 iOS 화면 공유 표시나 앱의 통화 종료 버튼으로 중지하세요. 앱을 다시 열거나 기기 제어 연결이 끊겨도 공유가 계속될 수 있습니다. AI는 잘못 입력하거나 전송할 수 있으므로 직접 지켜봐 주세요."],
+    "en": ["Before sharing", "Your entire screen can include conversations, notifications and other apps. Stop using the iOS sharing indicator or the Stop button before viewing private content. Returning to SoriDive or losing device control may leave sharing active. Supervise actions because AI can enter or send the wrong content."]
+  },
+  {
+    "ko": ["Skydive와 OpenAI", "통화 중 OpenAI가 명령 처리와 응답을 위해 전체 화면, 음성, 입력한 답변, 조작 결과와 세션 정보를 받습니다. 로그인에 Codex가 표시될 수 있습니다. 사용량은 본인 계정에 반영됩니다. 제공자에게 전송된 자료의 보관 및 삭제에는 해당 서비스의 정책과 계정 설정이 적용됩니다."],
+    "en": ["Skydive and OpenAI", "During calls, OpenAI receives your full screen, voice, written replies, action feedback and session information to follow instructions and respond. Sign-in may show Codex. Usage counts toward your account. Retention and deletion by external services depend on the provider’s policies and your account settings."]
+  },
+  {
+    "ko": ["OpenRouter를 선택한 경우", "OpenRouter를 통해 ElevenLabs가 음성을 인식하고 선택한 모델의 처리 업체가 화면 이미지, 인식한 문장과 작업 내역으로 명령을 수행합니다. 고급 라우팅 설정에 따라 처리 업체와 보관 조건이 달라질 수 있습니다. OpenRouter 키는 키체인에 저장하며 인증을 위해 OpenRouter로 보냅니다."],
+    "en": ["If you choose OpenRouter", "Via OpenRouter, ElevenLabs transcribes your voice. Providers serving the selected model receive screen images, transcribed requests and action history. Advanced routing settings can change providers and retention. Your OpenRouter key is stored in Keychain and sent to OpenRouter to authenticate."]
+  },
+  {
+    "ko": ["기기 내 AI와 다운로드", "로컬 모드에서는 이 iPhone이 화면과 음성을 처리합니다. 검색이나 웹사이트 열기 등 요청한 작업에는 해당 서비스의 정책이 적용됩니다. 모델은 GitHub, 선택한 음성 파일은 Hugging Face에서 내려받습니다. 파일 제공자는 다운로드 요청과 IP 주소를 볼 수 있습니다."],
+    "en": ["On-device AI and downloads", "Local mode processes your screen and voice on this iPhone. Sites and services you choose to open process requests under their own policies. GitHub hosts the model and Hugging Face hosts optional voice files. Download hosts can see the request and IP address."]
+  },
+  {
+    "ko": ["연결과 기기 제어", "페어링과 로그인 정보는 iPhone 키체인에 저장됩니다. 로컬 VPN은 같은 기기의 개발자 서비스에 연결하며 기존 VPN을 중단할 수 있습니다. 필요한 경우 GitHub 또는 jsDelivr에서 개발자 지원 파일을 받고 Apple에 기기 식별 정보와 승인 요청을 보냅니다. 에어플레인 모드 단축어를 사용하면 다른 연결이 잠시 끊길 수 있습니다."],
+    "en": ["Device access", "Pairing and sign-in details are kept in iPhone Keychain. A temporary local VPN reaches developer services on this phone and can interrupt another VPN. If needed, developer support files come from GitHub or jsDelivr and device identifiers go to Apple for authorization. The optional Airplane Mode shortcut can interrupt other connections."]
+  },
+  {
+    "ko": ["입력과 알림", "입력한 내용은 대상 앱에 남을 수 있습니다. 알림과 잠금 화면에 답변이 나타날 수 있으니 iPhone 설정에서 미리보기를 조정하세요."],
+    "en": ["Typing and notifications", "Drafts may remain in the target app. Adjust notification previews in iPhone Settings if you do not want replies on your Lock Screen."]
+  },
+  {
+    "ko": ["보관과 삭제", "기기에는 연결 기록과 오류 정보가 남습니다. 기록은 교체되거나 앱 데이터가 삭제될 때까지 남습니다. 빌드 73부터 기기 내 AI는 동작 종류, 글자 수, 시간과 오류를 진단용으로 기록하며, 인식한 문장과 입력한 글, 화면 내용은 기록하지 않습니다. 이 진단 파일은 백업에서 제외되며 모델을 삭제하면 함께 지워집니다. 업데이트 후 앱을 처음 열 때 이전 버전의 기기 내 AI 진단 파일을 삭제합니다. 공유 전 보고서를 확인하세요. Settings에서 로그아웃하고 Connection에서 페어링을 삭제하세요. 필요하면 iOS에서 VPN 및 개발자 신뢰를 따로 해제하고 앱을 삭제하세요."],
+    "en": ["Retention and deletion", "Connection and error records stay on the device. Records persist until replaced or app data is deleted. Starting in build 73, Local AI logs action types, text lengths, timings and errors. It omits transcripts, typed text and screen contents. The app excludes this log from backups, deletes it when you remove the model and removes the legacy log when you first open the updated app. Inspect reports before sharing. Sign out in Settings and remove pairing under Connection. If needed, separately remove the VPN and developer trust in iOS and delete the app."]
+  },
+  {
+    "ko": ["동의 철회와 문의", "통화가 끝나면 Settings → Privacy에서 외부 AI 공유 동의를 철회할 수 있습니다. iOS 설정에서 마이크 권한도 해제할 수 있습니다. 이미 전송된 자료의 삭제는 해당 서비스에 요청하세요. 베타 피드백과 개인정보 관련 문의는 TestFlight의 개발자 연락처를 이용하세요. 인증 코드, 대화 내용, 기기 식별 정보는 보내지 마세요."],
+    "en": ["Withdraw consent or contact us", "After a call, withdraw external AI consent in Settings → Privacy. You can also disable microphone access in iOS Settings. Contact the relevant service to delete data already sent. For beta feedback and privacy requests, use the developer contact in TestFlight. Do not send codes, conversation content or device identifiers."]
+  }
+]

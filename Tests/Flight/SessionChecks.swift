@@ -121,6 +121,53 @@ import zlib
             let got=await test.drained(expected.count)
             precondition(got==expected && !test.ended,"\(got)")
         }
+        // Wild Builder 74. A real command handler with a synthetic foreground and driver.
+        // An uncertain delivery is never replayed. After controls are ready again,
+        // a new command on an unchanged display must be able to proceed.
+        for failure in [false, true] {
+            let sim = TestSession()
+            sim.frame = fixture
+            sim.present()
+            sim.driver!.appName = "Notes"
+            sim.perform = { [unowned sim] in try await sim.deliver($0, id:sim.ticket) }
+            func act(_ key:String,_ body:[String:Any],_ expected:String) async throws {
+                try await sim.message(["type":"computer.commands","updates":[command(key,body)]])
+                let result = sim.receipts[key]?["status"] as? String
+                precondition(result == expected, "Unexpected outcome for " + key)
+            }
+            try await act("open", ["type":"computer.text","text":"[[skydive:open:Notes]]"], "succeeded")
+            sim.pid = 71
+            sim.now += 0.2
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            if failure {
+                sim.driver!.result = .uncertain
+                try await act("ambiguous", click, "failed")
+                sim.driver!.result = .sent
+                sim.repairing = true
+                try await act("blocked", click, "failed")
+                precondition(sim.driver!.attempts == 2)
+                sim.repairing = false
+                sim.revision += 1
+                sim.changeView(sim.revision, after:sim.now)
+                sim.now += 0.35
+                sim.pump()
+                sim.scene.still(now:sim.now)
+                try await act("ambiguous", click, "failed")
+                precondition(sim.driver!.attempts == 2)
+            }
+            try await act("focus", click, "succeeded")
+            sim.now += 0.3
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            try await act("write", ["type":"computer.text","text":"sample"], "succeeded")
+            sim.now += 0.25
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            try await act("scroll", ["type":"computer.scroll","dy":-5], "succeeded")
+            precondition(sim.switches == 1 && sim.driver!.attempts == (failure ? 5 : 4))
+        }
+        print("Passed app launch, touch, text and scroll with normal and recovered control on a still screen")
         // A long text goes in pieces, and stops when the view changes under it.
         for cut in [false, true] {
             let long=TestSession()
@@ -486,7 +533,8 @@ final class TestDriver {
     func issue(_ c:Gesture,app:String?,before:Double)async->Outcome {
         attempts+=1;times.append(ProcessInfo.processInfo.systemUptime);return result
     }
-    func resolve(_ name:String)async->String?{nil}
+    var appName:String?
+    func resolve(_ name:String)async->String?{name == appName ? "test.app" : nil}
     func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:42) }
 }
 // On the main actor like PhoneSession, whose code runs in here.

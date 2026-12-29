@@ -1,3 +1,4 @@
+// Modified by Wild Builder to explain first-call consent.
 import SwiftUI
 
 struct Suggestion: Identifiable {
@@ -106,6 +107,8 @@ struct StartWayPage: View {
             FlightTitle(title: way.title)
             FlightSteps(steps: way.steps)
             Text(way.note).foregroundStyle(FlightPalette.detail).lineSpacing(3)
+            Text("Before using an external AI for the first time or after withdrawing consent, start a call in the app to review who receives your screen and voice.")
+                .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(3)
         }
     }
 }

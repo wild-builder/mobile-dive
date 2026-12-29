@@ -1,13 +1,15 @@
+// Modified by Wild Builder to protect user privacy.
 import Foundation
 import MetricKit
 import UIKit
 
-/// What the AI on this phone heard, chose and did, line by line, so its owner
-/// can copy it all at once. Written straight to a file, so it survives a crash.
-/// Only used with that AI. No pictures, no accounts, no pairing data.
+/// On-device AI diagnostics use operation kinds, counts and timings.
+/// Never write speech, input, screen labels or model-generated text.
 enum MindLog {
     private static let queue = DispatchQueue(label: "mind-log")
-    private static let file = URL.applicationSupportDirectory.appending(path: "on-this-iphone.log")
+    private static let file = URL.applicationSupportDirectory.appending(path: "on-this-iphone-2.log")
+    // Older builds recorded raw speech and text. Never open or import it.
+    private static let former = URL.applicationSupportDirectory.appending(path: "on-this-iphone.log")
     nonisolated(unsafe) private static var handle: FileHandle?
     private static let clock: DateFormatter = {
         let clock = DateFormatter()
@@ -19,11 +21,15 @@ enum MindLog {
     /// Only what the build `heading` did, once it made a call. What older ones
     /// did filled the whole report.
     static func recent(_ log: String, _ heading: String) -> String {
-        let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
+        // Builds through 70 wrote storage readings to this persistent log.
+        // Exclude them even on the first launch after an in-place upgrade.
+        let lines = log.split(separator: "\n", omittingEmptySubsequences: false).filter {
+            !$0.contains(" GB free") && !$0.contains(" GB on this iPhone, then try again.")
+        }
         func names(_ line: Substring) -> Bool { line.contains("=== \(open) ·") || line.contains("=== \(opened) ·") }
         let old = lines.lastIndex { names($0) && !$0.contains(heading) }.map { $0 + 1 } ?? 0
         guard lines[old...].contains(where: { $0.contains("=== \(open) ·") && $0.contains(heading) }), let first = lines[old...].firstIndex(where: names),
-              let end = lines[..<first].lastIndex(where: { $0.contains("=== \(shut)") }) else { return log }
+              let end = lines[..<first].lastIndex(where: { $0.contains("=== \(shut)") }) else { return lines.joined(separator: "\n") }
         return "(Older builds left out: \(end + 1) lines.)\n" + lines[(end + 1)...].joined(separator: "\n")
     }
 
@@ -34,30 +40,45 @@ enum MindLog {
             if handle == nil {
                 try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
                 if !FileManager.default.fileExists(atPath: file.path) {
-                    FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                    FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
                 }
                 trim()
-                handle = try? FileHandle(forWritingTo: file)
+                handle = try? opening()
                 _ = try? handle?.seekToEnd()
             }
             try? handle?.write(contentsOf: Data(line.utf8))
         }
     }
+    /// Set the backup exclusion before appending any diagnostics.
+    private static func opening() throws -> FileHandle {
+        var place = file, values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try place.setResourceValues(values)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: file.path)
+        return try FileHandle(forWritingTo: file)
+    }
+    /// Drain queued writes before removing the model's diagnostics.
+    static func clear() {
+        queue.sync {
+            try? handle?.close()
+            handle = nil
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: former)
+        }
+    }
     private static func trim() {
         guard let data = try? Data(contentsOf: file), data.count > 600_000 else { return }
         let kept = data.suffix(300_000)
-        try? Data(kept[(kept.firstIndex(of: 10).map { $0 + 1 } ?? kept.startIndex)...]).write(to: file, options: [.completeFileProtectionUntilFirstUserAuthentication])
+        try? Data(kept[(kept.firstIndex(of: 10).map { $0 + 1 } ?? kept.startIndex)...]).write(to: file, options: [.completeFileProtectionUnlessOpen])
     }
-    /// An answer of the model without its frame, so that a whole call fits into one report.
-    static func brief(_ answer: String) -> String {
-        var text = answer
-        for (mark, sign) in ["<think>": "", "</think>": " ", "<summary>": "“", "</summary>": "” ", "<tool_call>": "", "</tool_call>": ""] { text = text.replacingOccurrences(of: mark, with: sign) }
-        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
+    static func size(_ words: String) -> String { "\(words.count) characters" }
+    /// Error descriptions can quote a request or the contents of a field.
+    static func failure(_ error: Error) -> String { "\(type(of: error)) \((error as NSError).code)" }
     static func began(_ words: String) { add("=== \(open) · \(words)") }
     static func ended(_ words: String) { add("=== \(shut) · \(words)") }
     /// At launch: a call without an end means iOS or a crash closed the app.
     static func woke() {
+        try? FileManager.default.removeItem(at: former)
         defer { add("=== \(opened) · \(FlightReport.heading(nil)) · \(vitals())") }
         let lines = read().split(separator: "\n")
         guard let last = lines.last(where: { $0.contains("=== ") && !$0.contains(opened) || $0.contains("preparing part") || $0.contains("prepared part") }) else { return }
@@ -94,14 +115,13 @@ enum MindLog {
 
     static func text(_ fault: FlightFault? = nil, connection: String = "") -> String {
         UIDevice.current.isBatteryMonitoringEnabled = true
-        let disk = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
         let state = UIDevice.current.batteryState, battery = Int((UIDevice.current.batteryLevel * 100).rounded())
         var head = [
             "MOBILE DIVE DEBUG REPORT",
             FlightReport.heading(fault), FlightReport.device,
             "Made: \(Date().formatted(.iso8601))",
             "AI: \(Brain.chosen.title). \(PhoneMind.shared.facts)",
-            "Now: \(MindLog.vitals()), battery \(battery)% \(state == .charging || state == .full ? "charging" : "not charging"), \((disk ?? 0) / 1_000_000_000) GB free storage, \(ProcessInfo.processInfo.physicalMemory / 1_000_000_000) GB memory in all",
+            "Now: \(MindLog.vitals()), battery \(battery)% \(state == .charging || state == .full ? "charging" : "not charging"), \(ProcessInfo.processInfo.physicalMemory / 1_000_000_000) GB memory in all",
             "Speech: \(Locale.current.identifier), keyboard \(TypingLayout.current.id), speaks replies \(SpeechChoice.aloud ? "yes" : "no")",
         ]
         if let fault {

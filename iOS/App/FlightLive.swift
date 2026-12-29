@@ -1,3 +1,4 @@
+// Modified by Wild Builder for local recovery and sharing safeguards.
 import SwiftUI
 import UIKit
 import Combine
@@ -87,7 +88,6 @@ import AVFAudio
     private var tapped=0.0
     private var recovery=ControlRecovery()
     private var recoveryCount=0
-    private var healedAt=0.0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
     private var latencies=[Int]()
@@ -95,6 +95,7 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
+    fileprivate var sharingReady: Bool { SoriSharing.current(brain).permitted() }
     private var connected:Bool {
         switch brain {
         case .skydive:account.signedIn
@@ -197,7 +198,10 @@ import AVFAudio
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
-            do { if brain.routed {try await account.routerLogin()} else {try await account.browserLogin()} }
+            do {
+                if brain.routed {try await account.routerLogin()} else {try await account.browserLogin()}
+                SoriSharing.revoke()
+            }
             catch is CancellationError {Brain.chosen=before;brain=before}
             catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
         }
@@ -209,6 +213,7 @@ import AVFAudio
             guard try await RouterCatalog.accepts(key) else {return "OpenRouter didn’t accept that key."}
             guard phase == .idle,!signingIn else {return "Finish the call first."}
             try RouterVault.write(key)
+            SoriSharing.revoke()
         }
         catch {return (error as? GlideError)?.message ?? "Couldn’t reach OpenRouter. Check your connection."}
         use(.mix);signedIn=connected;dismissError()
@@ -216,7 +221,11 @@ import AVFAudio
     }
     func signOut(){
         guard !signingIn,phase == .idle,brain != .phone else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
+        do {
+            if brain.routed {try RouterVault.clear()} else {try account.logout()}
+            SoriSharing.revoke()
+            signedIn=false;lastAnswer=nil;dismissError()
+        }
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
@@ -243,6 +252,7 @@ import AVFAudio
         }
     }
     func start(){
+        guard sharingReady else {return}
         guard signedIn,phase == .idle,!signingIn,app.applicationState == .active,app.isProtectedDataAvailable else {return}
         guard PairStore.present else {explain(.pairSaved);return}
         guard AVAudioApplication.shared.recordPermission != .denied else {explain(.microphone);return}
@@ -539,19 +549,13 @@ import AVFAudio
         var front=await control.current(budget:3800)
         // A stalled reader is separate from the link, and iOS can hold on to an
         // old answer. Ask again on a new channel before believing either.
-        var healed=false
+        // A missing answer gets the full backoff. Reopen only our own reader.
         for (index,pause) in [0,400,900,1500,2500].enumerated() {
             try check(id)
             if front?.valid==true,front?.pid==own || index>2 {break}
-            // More tries only for a new helper.
-            if index>2,!healed {break}
             path.mark("context-retry",note:front?.valid==true ? "other":front?.reason)
-            // Twice no answer at all: iOS's helper hangs, and only a new one helps.
-            if index==1,front?.valid != true {
-                healed=await control.heal()
-                path.mark(healed ? "helper-restarted":"helper-stays")
-            }
             try await Task.sleep(for:.milliseconds(pause))
+            try check(id)
             front=await control.reopenContext()
         }
         try check(id)
@@ -607,6 +611,7 @@ import AVFAudio
         throw FlightFault.panelOpen
     }
     private func present(_ id:UUID,fromControl:Bool=false){
+        guard sharingReady else {stop();return}
         let service=dial(), sound=microphone
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
@@ -673,6 +678,7 @@ import AVFAudio
                     try self.check(id)
                     self.link?.mark("pre-service")
                     self.audit("connecting")
+                    guard self.sharingReady else { throw CancellationError() }
                     try await service.connect(account:self.account,capture:screen,earlier:nil)
                 } catch is CancellationError {if self.ticket==id {self.stop()}}
                 catch {
@@ -749,6 +755,7 @@ import AVFAudio
     /// the same screen and microphone. Nothing that was planned is repeated.
     private func dropped(_ id:UUID,_ service:any PhoneCall,_ reason:FlightFault?,code:String){
         guard ticket==id,session===service else {return}
+        guard sharingReady else {stop();return}
         // A long call may drop now and then. Only drops in a row count.
         if now-lineUp>60 {rejoins=0}
         guard phase == .live,rejoins<Self.pauses.count,service.mayRejoin,let capture,capture.latestFrame != nil,now-capture.lastAudioAt<3 else {
@@ -780,6 +787,7 @@ import AVFAudio
             do {
                 try await Task.sleep(for:.seconds(pause))
                 try self.check(id)
+                guard self.sharingReady else {self.stop();return}
                 try await next.connect(account:self.account,capture:capture,earlier:earlier ?? "")
             } catch is CancellationError {}
             catch {self.dropped(id,next,self.readable(error),code:"rejoin-failed")}
@@ -832,7 +840,7 @@ import AVFAudio
         (session as? RouterCall)?.front=""
         Task {
             guard let name=await driver.name(of:front) else {return}
-            MindLog.add("in front: \(name)")
+            MindLog.add(name == "home screen" ? "in front: home screen" : "in front: an app")
             if pid==front {(session as? RouterCall)?.front=name}
         }
     }
@@ -882,11 +890,10 @@ import AVFAudio
                 case .reopenContext:front=await driver.reopenContext()
                 case .replaceDriver:
                     if let next=await self.replaceDriver(id,old:driver) {front=next;break}
-                    // The connection isn't it, so iOS's helper hangs.
-                    if self.now-self.healedAt>60 {
-                        self.healedAt=self.now
-                        self.link?.mark(await driver.heal() ? "helper-restarted":"helper-stays")
-                    }
+                    // Keep input fenced until a fresh read on the original
+                    // connection succeeds. Stop wins over a late failure.
+                    guard !Task.isCancelled,self.ticket==id,self.phase == .live,self.driver===driver else {return}
+                    guard self.tunnel?.connected==true else {continue}
                     front=await driver.reopenContext()
                 }
                 guard self.ticket==id else {continue}
@@ -971,7 +978,7 @@ import AVFAudio
     }
     private func refuse(_ why:@autoclosure ()->String)->Bool {
         rejected+=1
-        if brain == .phone {MindLog.add("not sent: \(why())")}
+        if brain == .phone {MindLog.add("not sent")}
         return false
     }
 
@@ -1066,7 +1073,7 @@ import AVFAudio
         call?.cancel();monitor?.cancel();watchdog?.cancel()
         call=nil;monitor=nil;watchdog=nil
         audit(code)
-        if brain == .phone {MindLog.add("closing: \(code) \(reason?.label ?? "") \(reason?.message ?? "")")}
+        if brain == .phone {MindLog.add("closing: \(code)")}
         session?.close();session=nil
         if next != .retry {PhoneMind.shared.sleep()}
         screen?.onReady=nil;screen?.onEnd=nil
@@ -1151,7 +1158,12 @@ import AVFAudio
         }
         if let fault=missing {
             // Control Center doesn't open the app or show why nothing happened.
-            live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
+            if live.signedIn && !live.sharingReady && fault != .pairSaved {
+                live.tell(SoriSharing.text("소리다이브 앱에서 통화 시작을 누르고 화면과 음성 공유에 동의해 주세요.",
+                                           "Open SoriDive and start a call to allow screen and voice sharing first."))
+            } else {
+                live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
+            }
             throw fault
         }
         try await live.startFromControl(received:received)
@@ -1182,10 +1194,12 @@ extension FlightLive {
         account.restoreIfNeeded();signedIn=connected
         guard PairStore.present,!needsPairing else {return .pairSaved}
         guard signedIn,supportStep == .idle,UserDefaults.standard.bool(forKey:"flight.completedSetup") else {return .session("Finish setup first.")}
+        guard sharingReady else {return .session("Finish setup first.")}
         return AVAudioApplication.shared.recordPermission == .granted ? nil:.microphone
     }
     fileprivate func startFromControl(received:Double) async throws {
         try Task.checkCancellation()
+        guard sharingReady else {throw CancellationError()}
         guard phase == .idle,!signingIn,app.applicationState == .background,
               app.isProtectedDataAvailable else {throw CancellationError()}
         fresh()

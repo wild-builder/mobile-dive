@@ -1,3 +1,4 @@
+// Modified by Wild Builder to support sharing consent withdrawal.
 import AVFAudio
 import SwiftUI
 import UserNotifications
@@ -22,6 +23,7 @@ struct SettingsPage: View {
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
+    let withdraw: () -> Void
     @Environment(\.scenePhase) private var scene
     @State private var microphone = AVAudioApplication.shared.recordPermission
     @State private var alerts: UNAuthorizationStatus?
@@ -69,7 +71,10 @@ struct SettingsPage: View {
                 Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
             }
             FlightSection(title: "About") {
-                Outside(title: "Privacy", icon: "hand.raised", link: URL(string: "https://skydiveios.com/privacy")!)
+                NavigationLink { SoriPrivacy(withdraw: withdraw) } label: {
+                    FlightRow(title: "Privacy", icon: "hand.raised") { RowArrow() }
+                }
+                .buttonStyle(RowButton()).accessibilityIdentifier("settings.privacy")
                 Outside(title: "GitHub", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
                 Outside(title: "@pallavmac on X", icon: "at", link: Maker.x)
                 Outside(title: "Buy me a coffee", icon: "cup.and.saucer", link: Maker.coffee)

@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "소리다이브";
+"NSLocalNetworkUsageDescription" = "화면 공유 중 이 iPhone을 제어하기 위해 이 기기 안에서 연결을 설정합니다.";
+"NSMicrophoneUsageDescription" = "통화 중 목소리와 전체 화면을 선택한 AI와 공유합니다. Skydive를 사용하면 OpenAI에 전달됩니다.";
+"NSCameraUsageDescription" = "WebRTC 라이브러리에 카메라 기능이 포함되어 있습니다. 소리다이브는 통화 중 화면과 마이크만 공유하며 카메라 접근을 요청하지 않습니다.";

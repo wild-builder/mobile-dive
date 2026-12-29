@@ -1,3 +1,4 @@
+// Modified by Wild Builder to request consent for external AI sharing.
 import AVFAudio
 import SwiftUI
 import UIKit
@@ -14,6 +15,7 @@ struct LiveView: View {
     @State private var page: AuthorizationPage?
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
+    @State private var pendingConsent: SoriSharing?
     @AppStorage("flight.completedSetup") private var completedSetup = false
     @AppStorage(SpeechChoice.speaks) private var speaks = false
     @State private var pendingCheck = false
@@ -74,6 +76,22 @@ struct LiveView: View {
     // In three parts, so that the compiler names a mistake instead of giving up.
     var body: some View {
         following
+            .alert(SoriSharing.text("화면과 음성을 공유할까요?", "Share your screen and voice?"),
+                   isPresented: Binding(get: { pendingConsent != nil }, set: { if !$0 { pendingConsent = nil } }),
+                   presenting: pendingConsent) { sharing in
+                Button(SoriSharing.text("동의하고 계속", "Agree and continue")) {
+                    pendingConsent = nil
+                    guard canStart, sharing == SoriSharing.current(model.brain) else { return }
+                    sharing.approve()
+                    model.start()
+                }
+                Button(SoriSharing.text("취소", "Cancel"), role: .cancel) { pendingConsent = nil }
+            } message: { sharing in
+                Text(verbatim: sharing.notice)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                pendingConsent = nil
+            }
             .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
                 if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
             }
@@ -156,7 +174,10 @@ struct LiveView: View {
                         go: { step in
                             afterSheet = step
                             sheet = nil
-                        }, signOut: model.signOut, close: { sheet = nil })
+                        }, signOut: model.signOut, close: { sheet = nil }, withdraw: {
+                            SoriSharing.revoke()
+                            if model.brain != .phone && !model.checking && model.phase != .idle { model.stop() }
+                        })
                 case .help: HelpPage { sheet = nil }
                 case .mind: OnPhonePage { sheet = nil }
                 case .options:
@@ -410,7 +431,7 @@ struct LiveView: View {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
             HStack(spacing: 10) {
-                primary(interrupted ? "Try again" : model.brain.own ? "Start talking" : "Start Skydive", id: "start", perform: model.start)
+                primary(interrupted ? "Try again" : model.brain.own ? "Start talking" : "Start Skydive", id: "start", perform: startWithConsent)
                 if !interrupted { SpeakButton() }
             }
         }
@@ -439,6 +460,15 @@ struct LiveView: View {
         return nil
     }
 
+    private var canStart: Bool {
+        !paused && !guided && idle && model.signedIn && UIApplication.shared.isProtectedDataAvailable
+    }
+    private func startWithConsent() {
+        guard canStart, pendingConsent == nil else { return }
+        let sharing = SoriSharing.current(model.brain)
+        if sharing.permitted() { model.start() } else { pendingConsent = sharing }
+    }
+
     /// Control Center, the Action button or Siri. Unfinished setup just stays on screen.
     private func pressed(_ action: CallRequest.Action) async {
         if live {
@@ -452,8 +482,7 @@ struct LiveView: View {
         for _ in 0..<50 where !(model.phase == .idle && UIApplication.shared.applicationState == .active) {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
-        guard !guided, idle, page == nil, !showTest else { return }
-        model.start()
+        startWithConsent()
     }
 
     private func finishSheet() {

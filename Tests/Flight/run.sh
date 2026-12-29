@@ -34,6 +34,7 @@ cp iOS/App/{App,Brain,OnPhonePage,RouterSetup,RouterModels,YourAIPage,AdvancedPa
 cp iOS/App/{CallControl.swift,CallStage.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
+cp iOS/App/{SoriSharing.swift,SoriSharingNotice.swift,SoriPrivacy.json} "$d/App/"
 cp -R iOS/App/Assets.xcassets "$d/App/"
 python3 - "$d" <<'PY'
 import sys,pathlib
@@ -128,7 +129,7 @@ else
     }
     boots=()
     for ((n = 0; n < count; n++)); do
-        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" com.apple.CoreSimulator.SimRuntime.iOS-27-2)")
+        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "${FLIGHT_SIM_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")")
         startFlightSim "${sims[$n]}" &
         boots+=($!)
     done

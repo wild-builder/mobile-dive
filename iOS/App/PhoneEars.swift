@@ -1,3 +1,4 @@
+// Modified by Wild Builder to protect user privacy.
 import AVFAudio
 import Foundation
 import Speech
@@ -132,7 +133,7 @@ final class PhoneEars: CallEars, @unchecked Sendable {
         let said: String = lock.withLock {
             defer { settled = ""; loose = "" }
             let whole = Self.join(settled, loose), best = OwnerWords.sure(whole, guess: guess)
-            if OwnerWords.plain(whole) != OwnerWords.plain(guess) { MindLog.add("speech: first “\(guess)”, then “\(whole)”") }
+            if OwnerWords.plain(whole) != OwnerWords.plain(guess) { MindLog.add("speech: first \(MindLog.size(guess)), then \(MindLog.size(whole))") }
             // Noise before a sentence turns into dots and commas.
             return String(best.drop { !$0.isLetter && !$0.isNumber })
         }

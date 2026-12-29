@@ -1,3 +1,4 @@
+// Modified by Wild Builder to protect user privacy.
 import BackgroundTasks
 import CoreGraphics
 import Foundation
@@ -79,9 +80,10 @@ import DiveMind
         case .downloading(let bytes): "downloading, \(bytes * 100 / Int64(MindDownload.bytes))%"
         case .preparing(let since, let part): "preparing part \(part) for \(Int(-since.timeIntervalSinceNow)) s"
         case .ready: "prepared"
-        case .failed(let why): "failed: \(why)"
+        // The on-screen explanation can contain a disk-space estimate.
+        case .failed: "failed"
         }
-        return "Sico-GUI 4B, \(now)" + (mending.map { ", repairing for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (again.map { ", iOS prepares it again for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (took > 0 ? ", preparing took \(Int(took)) s" : "") + (tested.map { ", test: \($0)" } ?? "") + ", thinks \(thinks ? "always" : "when stuck")"
+        return "Sico-GUI 4B, \(now)" + (mending.map { ", repairing for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (again.map { ", iOS prepares it again for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (took > 0 ? ", preparing took \(Int(took)) s" : "") + (tested == nil ? "" : ", test completed") + ", thinks \(thinks ? "always" : "when stuck")"
     }
 
     // MARK: Getting ready
@@ -139,9 +141,12 @@ import DiveMind
                 hold.end(false)
                 MindLog.add("download stopped")
                 state = .waiting
+            } catch let shortage as SpaceNeeded {
+                hold.end(false)
+                state = .failed("Free up \(shortage.gigabytes) GB on this iPhone, then try again.")
             } catch {
                 hold.end(false)
-                MindLog.add("preparing failed · \(error) · \(MindLog.vitals())")
+                MindLog.add("preparing failed · \(MindLog.failure(error)) · \(MindLog.vitals())")
                 state = .failed((error as? FlightFault)?.message ?? Self.plain(error))
             }
         }
@@ -171,7 +176,7 @@ import DiveMind
             _ = try await Task.detached(priority: .userInitiated) { try await Self.open(home) }.value
             MindLog.add("it opens again")
         } catch {
-            MindLog.add("still doesn’t open, so it is prepared again · \(error) · \(MindLog.vitals())")
+            MindLog.add("still doesn’t open, so it is prepared again · \(MindLog.failure(error)) · \(MindLog.vitals())")
             Mind.forget(home, only: broken)
         }
     }
@@ -187,14 +192,16 @@ import DiveMind
                     bytes += (try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
                 }
             }
-            let free = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()))?[.systemFreeSize] as? Int64 ?? 0
-            return String(format: "%d MB made in %d files, %.2f GB free", bytes / 1_000_000, count, Double(free) / 1e9)
+            return "\(bytes / 1_000_000) MB made in \(count) files"
         }.value
     }
     private static func plain(_ error: Error) -> String {
         let code = error as NSError
         return code.localizedDescription + " (\(code.domain) \(code.code))"
     }
+    /// Only shown locally. Keep disk capacity and estimates out of loggable errors.
+    private struct SpaceNeeded: Error { let gigabytes: Int64 }
+
     /// Downloads what is missing, then moves the whole folder to its place.
     private func fetch() async throws {
         guard !Self.here else { return }
@@ -204,7 +211,7 @@ import DiveMind
         // Room for what is still to come, and for what iOS makes from it.
         let free = try URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
         let need = Int64(MindDownload.unpacked) * (Int64(MindDownload.bytes) - before) / Int64(MindDownload.bytes) + 5_000_000_000
-        guard free > need else { throw FlightFault.session("Free up \((need - free) / 1_000_000_000 + 1) GB on this iPhone, then try again.") }
+        guard free > need else { throw SpaceNeeded(gigabytes: (need - free) / 1_000_000_000 + 1) }
         let start = Date()
         MindLog.add("downloading \((Int64(MindDownload.bytes) - before) / 1_000_000) MB")
         let watch = Task {
@@ -234,7 +241,7 @@ import DiveMind
         tested = nil
         jam = nil
         state = .waiting
-        MindLog.add("removed")
+        MindLog.clear()
     }
 
     // MARK: Asking
@@ -263,7 +270,7 @@ import DiveMind
         UserDefaults.standard.set(FlightReport.heading(nil) + Self.stamp, forKey: Self.mended)
         MindLog.add("repairing the half that reads the picture · \(MindLog.vitals())")
         do { try await Task.detached(priority: .userInitiated) { try await Mind.mend(home, half: 0, build: build) { MindLog.add($0) } }.value } catch {
-            MindLog.add("repairing failed · \(error) · \(MindLog.vitals())")
+            MindLog.add("repairing failed · \(MindLog.failure(error)) · \(MindLog.vitals())")
             throw Jam(cause: "\(error)", part: 0)
         }
         MindLog.add("repaired in \(Int(-start.timeIntervalSinceNow)) s · \(MindLog.vitals())")
@@ -326,7 +333,7 @@ import DiveMind
                     MindLog.add(String(format: "loaded in %.1f s · ", -start.timeIntervalSinceNow) + MindLog.vitals())
                     return mind
                 } catch {
-                    MindLog.add("loading failed, try \(attempt) · \(error) · \(MindLog.vitals())")
+                    MindLog.add("loading failed, try \(attempt) · \(MindLog.failure(error)) · \(MindLog.vitals())")
                     let part = (error as? Mind.Stuck)?.part
                     if attempt == 2, fresh, part == 0 { try await self.mend(home); continue }
                     guard attempt < 3 else { throw Jam(cause: "\(error)", part: part) }
@@ -411,7 +418,7 @@ import DiveMind
         let choice = try await mind.value.choose(list.words(trail, again: again), start: MindList.start, step: MindList.step, kinds: MindList.kinds, among: list.among)
         let pick = list.pick(choice.odds)
         let kinds = zip(MindList.kinds, choice.kinds).filter { $0.0 == "click" || $0.1 > 0.1 }.map { "\(Int($0.1 * 100))% \($0.0 == "click" ? "a tap" : $0.0)" }.joined(separator: ", ")
-        return (pick, choice.kinds.first ?? 0, choice.kinds.dropFirst().prefix(2).reduce(0, +), String(format: "%@ of %d names, %.0f%% sure, \(kinds.replacingOccurrences(of: "%", with: "%%")), %.2fs, %d tokens in, %d runs", pick.map { "“\($0.row.name)”" } ?? "none", list.rows.count, (pick?.sure ?? 0) * 100, choice.all, choice.asked, choice.runs))
+        return (pick, choice.kinds.first ?? 0, choice.kinds.dropFirst().prefix(2).reduce(0, +), String(format: "%@ of %d names, %.0f%% sure, \(kinds.replacingOccurrences(of: "%", with: "%%")), %.2fs, %d tokens in, %d runs", pick == nil ? "none" : "one", list.rows.count, (pick?.sure ?? 0) * 100, choice.all, choice.asked, choice.runs))
         #else
         throw Unprepared()
         #endif
@@ -432,10 +439,10 @@ import DiveMind
             let arguments = move.flatMap { try? JSONSerialization.data(withJSONObject: $0.arguments) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
             let hit = move.map { RouterProbe.right($0.name, arguments) } == true
             tested = hit ? "Works · \(spent.formatted(.number.precision(.fractionLength(1)))) s a step" : "It missed the key"
-            MindLog.add("test: \(tested ?? "") · \(answer.text.debugDescription) · \(answer.note) · \(MindLog.vitals())")
+            MindLog.add("test: \(tested ?? "") · \(MindLog.size(answer.text)) · \(answer.note) · \(MindLog.vitals())")
         } catch {
             tested = Self.plain(error)
-            MindLog.add("test failed: \(error) · \(MindLog.vitals())")
+            MindLog.add("test failed: \(MindLog.failure(error)) · \(MindLog.vitals())")
         }
         // Nothing keeps 4 GB while no call runs.
         if ControlHost.live.phase == .idle { sleep() }
@@ -475,7 +482,7 @@ import DiveMind
         DispatchQueue.global(qos: .userInitiated).async {
             BGTaskScheduler.shared.submitTaskRequest(request) { error in
                 guard let error else { return }
-                MindLog.add("no background time: \(error)")
+                MindLog.add("no background time: \(MindLog.failure(error))")
                 Task { @MainActor in Self.current?.asked = false }
             }
         }
