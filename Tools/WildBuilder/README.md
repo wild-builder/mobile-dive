@@ -1,4 +1,10 @@
-# Wild Builder 관리 방법
+# 소리다이브 · SoriDive
+
+**목소리로 움직이는 나의 아이폰.** Wild Builder에서 관리하는 Mobile Dive 기반의 독립 앱입니다. 한국어 환경에서는 소리다이브, 영어 환경에서는 SoriDive로 표시됩니다. Skydive를 기본으로 사용하며 설정에서 OpenRouter와 기기 내 AI도 선택할 수 있습니다.
+
+- [대표 아이콘과 화면 미리보기](Brand/README.md)
+- [새 설치 및 업데이트 확인 항목](SoriDive.md)
+- [원본 프로젝트](https://github.com/PallavAg/mobile-dive) · [저작권 고지](../../NOTICE) · [라이선스](../../LICENSE)
 
 ### 브랜치와 태그
 
@@ -7,6 +13,7 @@
 | `upstream/main` | PallavAg 원본의 최신 커밋 | 읽기 전용으로 사용 |
 | `origin/main` | Wild Builder의 원본 사본 | 주간 점검을 통과한 원본 커밋으로만 fast-forward |
 | `origin/wild` | 한국어 기능이 있는 기본 브랜치 | 테스트를 마친 변경만 반영 |
+| `origin/release/2.0` | 소리다이브 2.0 계열의 검증 소스 | 첫 출시 승인 시 생성하고 이후 해당 계열 태그와 함께 갱신 |
 | `origin/release/1.0` | 1.0 계열에서 마지막으로 검증한 소스 | 배포를 결정한 시점에 태그와 함께 갱신 |
 | `feature/작업명`, `fix/작업명` | 기능과 수정 작업 | `wild`에서 분기해 같은 저장소의 `wild`로 PR |
 | `sync/upstream-날짜-커밋` | 원본 동기화 검토 | `wild`에서 분기해 원본을 병합하고 검증 |
@@ -115,6 +122,8 @@ PR은 일반 병합으로 반영합니다. GitHub에서 `wild`에 직접 **Sync 
 ```sh
 git config --local wildbuilder.bundleid com.example.my-mobile-dive
 make test
+bash Tests/WildBuilder/sori_faults.sh
+make ui
 python3 -B Tests/WildBuilder/prepare_test.py
 bash Tests/WildBuilder/sync_test.sh
 bash Tests/WildBuilder/weekly_test.sh
@@ -133,6 +142,14 @@ open build/TestFlight/src/MobileDive.xcodeproj
 ```sh
 WB_BUNDLE_ID="$(git config --local --get wildbuilder.bundleid)" python3 Tests/Flight/archive.py /path/to/MobileDive.xcarchive
 ```
+
+### 소리다이브 2.0 릴리즈
+
+`MARKETING_VERSION`은 2.0이며, 첫 개발 빌드는 66입니다. iOS 프로젝트 생성 도구는 앱과 두 확장에 동일한 빌드 번호를 적용합니다. 개인 서명 정보는 계속 로컬에서 관리합니다. 기존 설치의 로그인과 페어링을 유지하려면 팀과 번들 ID를 유지해야 합니다.
+
+`bash Tools/WildBuilder/release.sh --series 2.0 --check`로 원격 상태를 읽습니다. 아직 2.0 브랜치가 없으면 검증한 1.0 기준점을 표시합니다. 2.0 태그만 남은 경우에는 중단합니다.
+
+출시 승인을 받은 뒤 검증한 `wild` 첫 부모 이력의 전체 SHA를 지정해 `bash Tools/WildBuilder/release.sh --series 2.0 --promote "$verified"`를 실행합니다. 새 빌드 번호는 기준점보다 커야 합니다. 도구는 `release/2.0`과 `wb-2.0-b빌드번호` 태그를 한 번에 게시하며 1.0 브랜치와 기존 태그를 유지합니다. 서명, 실기기 배포, TestFlight 업로드 및 GitHub 릴리즈 공개는 각각 별도 결정입니다.
 
 ### 1.0 계열 릴리즈
 

@@ -8,7 +8,7 @@ struct FlightTitle: View {
     var words = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.largeTitle.weight(.semibold)).tracking(-0.9).lineSpacing(-2)
+            Text(title).font(.title.weight(.semibold)).tracking(-0.5).lineSpacing(2)
                 .accessibilityAddTraits(.isHeader)
             if !words.isEmpty {
                 Text(words).font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(3)
@@ -70,11 +70,11 @@ private struct StepMark: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Circle().fill(current ? FlightPalette.ink : FlightPalette.soft)
+                Circle().fill(current ? FlightPalette.accent : FlightPalette.accent.opacity(0.10))
                 if done { Image(systemName: "checkmark").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(FlightPalette.good) }
                 else {
                     Text("\(number)").font(.system(size: size * 0.5, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(current ? FlightPalette.ground : FlightPalette.ink)
+                        .foregroundStyle(current ? FlightPalette.onAccent : FlightPalette.accent)
                 }
             }
             .frame(width: size, height: size)
@@ -103,7 +103,7 @@ struct FlightPage<Content: View, Bottom: View>: View {
                     }
                 }
         }
-        .foregroundStyle(FlightPalette.ink).tint(FlightPalette.ink)
+        .foregroundStyle(FlightPalette.ink).tint(FlightPalette.accent)
         .multilineTextAlignment(.leading)
         .presentationDragIndicator(.visible)
     }
@@ -125,7 +125,7 @@ private struct PageScroll<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) { content }
+            VStack(alignment: .leading, spacing: 24) { content }
                 .frame(maxWidth: 560).frame(maxWidth: .infinity)
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 32)
         }
@@ -154,10 +154,10 @@ extension View {
                 .frame(height: 22).allowsHitTesting(false)
         }
     }
-    func flightCard(radius: CGFloat = 22) -> some View {
+    func flightCard(radius: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(FlightPalette.surface, in: shape).clipShape(shape)
-            .overlay { shape.strokeBorder(FlightPalette.line, lineWidth: 1).allowsHitTesting(false) }
+            .overlay { shape.strokeBorder(FlightPalette.line, lineWidth: 0.5).allowsHitTesting(false) }
     }
 }
 
@@ -166,13 +166,13 @@ struct FlightSection<Content: View>: View {
     var title: LocalizedStringKey?
     var footer: LocalizedStringKey?
     /// Where the lines between rows begin: past the icon, or at the text.
-    var inset: CGFloat = 54
+    var inset: CGFloat = 60
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             if let title {
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.detail)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(FlightPalette.detail)
                     .padding(.horizontal, 18).accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
@@ -207,14 +207,17 @@ struct FlightRow<Trailing: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 12) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 17, weight: .regular)).frame(width: 24).accessibilityHidden(true)
+                Image(systemName: icon).font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(FlightPalette.accent).frame(width: 30, height: 30)
+                    .background(FlightPalette.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
             }
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body)
-                    if let note { Text(note).font(.footnote).foregroundStyle(FlightPalette.detail) }
+                    if let note { Text(note).font(.footnote).lineSpacing(2).foregroundStyle(FlightPalette.detail) }
                 }
-                .fixedSize(horizontal: false, vertical: true).frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true).frame(minWidth: type.isAccessibilitySize ? 0 : 82, maxWidth: .infinity, alignment: .leading)
                 trailing.layoutPriority(1)
             }
         }
@@ -235,7 +238,7 @@ struct RowArrow: View {
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         HStack(spacing: 8) {
-            if let value { Text(value).foregroundStyle(FlightPalette.detail).lineLimit(1) }
+            if let value { Text(value).font(.subheadline).foregroundStyle(FlightPalette.detail).lineLimit(type.isAccessibilitySize ? nil : 2) }
             // With large text it would sit on a line of its own.
             if !type.isAccessibilitySize {
                 Image(systemName: leaves ? "arrow.up.right" : "chevron.right").font(.footnote.weight(.semibold))

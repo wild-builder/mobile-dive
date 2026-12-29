@@ -9,8 +9,9 @@ trap 'rm -rf "$work"' EXIT
 # stand-ins for WebRTC and the phone. No screen sharing, login or network.
 {
  sed '$d' Tests/Flight/SessionChecks.swift
- sed -n '/^    func changeView(/,/^    }$/p; /^    func fence()/,/^    }$/p; /^    func say(/,/^    }$/p; /^    func answer(/,/^    }$/p; /^    private func consent(/,/^    }$/p; /^    private func parting()/,/^    }$/p; /^    private func post(/,/^    }$/p; /^    private func handle(/,/^    }$/p' iOS/App/PhoneSession.swift | sed 's/events?\.asking()/peek.asking()/'
- sed -n '/^    private func typeKorean(/,/^    }$/p; /^    private func deliver(/,/^    }$/p' iOS/App/FlightLive.swift | sed 's/private func deliver/func deliver/'
+ sed -n '/^    func fenceAfterPaste()/,/^    }$/p' iOS/App/PhoneSession.swift
+ sed -n '/^    func changeView(/,/^    }$/p; /^    func fence()/,/^    }$/p; /^    func say(/,/^    }$/p; /^    func answer(/,/^    }$/p; /^    private func consent(/,/^    }$/p; /^    private func parting()/,/^    }$/p; /^    private func post(/,/^    }$/p; /^    private func rejectedText(/,/^    }$/p; /^    private func handle(/,/^    }$/p' iOS/App/PhoneSession.swift | sed 's/events?\.asking()/peek.asking()/'
+ sed -n '/^    private func koreanFront(/,/^    }$/p; /^    private func typeKorean(/,/^    }$/p; /^    private func deliver(/,/^    }$/p' iOS/App/FlightLive.swift | sed 's/private func deliver/func deliver/'
  echo '}'
  sed -n '/^private final class LiveEvents:/,/^}$/p' iOS/App/PhoneSession.swift
  sed '$d' Tests/Flight/StartupSignals.swift
@@ -19,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 } > "$work/Session.swift"
 swiftc -swift-version 5 -parse-as-library iOS/App/KoreanKeys.swift Tests/Flight/KoreanKeysTests.swift -o "$work/keys"
 "$work/keys"
-swiftc -D DEBUG -swift-version 5 -parse-as-library iOS/App/{KoreanEntry,KoreanKeys,KoreanGrid,LaunchName,OwnerWords,Direct,PhoneMove,PhoneSetting,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction,CallMemory}.swift Tests/WildBuilder/KoreanSessionChecks.swift "$work/Session.swift" -o "$work/check"
+swiftc -D DEBUG -swift-version 5 -parse-as-library iOS/App/{KoreanEntry,KoreanKeys,KoreanGrid,KoreanLatin,KoreanTyping,SoriInputIssue,LaunchName,OwnerWords,Direct,PhoneMove,PhoneSetting,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction,CallMemory}.swift Tests/WildBuilder/KoreanSessionChecks.swift "$work/Session.swift" -o "$work/check"
 "$work/check"
 swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,SessionNotices}.swift Tests/Flight/Notices.swift -o "$work/notices"
 "$work/notices"

@@ -69,6 +69,14 @@ class ImpactTests(unittest.TestCase):
         for word in ("두벌식", "붙여넣기", "테스트 변경", "병합 보류", "80키", "재시도", "변경 경로 2개"):
             self.assertIn(word, report)
 
+    def test_mixed_keyboard_and_process_identity(self):
+        self.commit("iOS/App/KoreanLatin.swift", "let caps = true")
+        self.commit("iOS/App/KoreanTyping.swift", "let layers = 3")
+        head = self.commit("iOS/Native/Names.rs", "fn input_bundle() {}")
+        report = render(self.base, head, "passed")
+        for word in ("두벌식", "중복", "KoreanLatin.swift", "KoreanTyping.swift", "Names.rs"):
+            self.assertIn(word, report)
+
     def test_unknown_source_and_untrusted_text(self):
         head = self.commit("iOS/App/@someone\n[hidden].swift", "<!-- ignored --> @reviewer")
         report = render(self.base, head, "passed")

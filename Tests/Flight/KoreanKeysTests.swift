@@ -6,17 +6,22 @@ import Foundation
             ("쿠팡", "znvkd"), ("네이버 쇼핑", "spdlqj tyvld"),
             ("무선 이어폰", "antjs dldjvhs"), ("아이폰 18", "dkdlvhs 18"),
             (" 사과  값 ", " tkrhk  rkqt "),
+            ("한글 12.5%", "gksrmf 12.5%"), ("한.,?!-/:;()&@#%*+=", "gks.,?!-/:;()&@#%*+="),
             ("쌍꺼풀", "TkdRjvnf"), ("읽다", "dlfrek"), ("닭", "ekfr"),
             ("얘 예", "dO dP"), ("있다", "dlTek"), ("힣", "glg")
         ] {
             precondition(KoreanKeys(phrase)?.keys == Array(expected))
             precondition(KoreanKeys(phrase.decomposedStringWithCanonicalMapping)?.keys == Array(expected))
         }
-        for invalid in ["", "   ", "A", "1", "한글a", "한글!", "한글🍎", "한글\n",
+        for invalid in ["", "   ", "A", "1", "한글a", "한글~", "한글🍎", "한글\n",
                         "한글\r", "한글\t", "한글\0", "한글\u{200b}", "한글\u{a0}", "한글ㄱ", "ㅏ",
                         "\u{1100}", "\u{1161}", "\u{11a8}", "ㄱㅏ", String(repeating: "한", count: 1366)] {
             precondition(KoreanKeys(invalid) == nil)
         }
+        let mixed=KoreanKeys("가Rk2.5% 나",allowLatin:true)!
+        precondition(mixed.keys==Array("rkRk2.5% sk") && mixed.latin==[2,3])
+        precondition(KoreanKeys("API 2.5%",allowLatin:true)==nil)
+        precondition(KoreanKeys("가R\n",allowLatin:true)==nil)
         // Compare every possible syllable with Foundation's decomposition,
         // independently mapping the resulting conjoining jamo by scalar.
         var jamo = [Unicode.Scalar: String]()

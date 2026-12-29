@@ -31,6 +31,8 @@ import Foundation
         _ = try await DiveControlIntent(.refresh).perform()
         precondition(ControlHost.presses == [.start,.stop,.stop,.refresh] && requests.take() == nil)
         await checkControlSync()
+        try await checkCellularStart()
+        checkShortcutConfirmation(in: defaults)
         requests.ask(.start)
         precondition(requests.take() == .start && requests.take() == nil)
         _ = try await StartSkydive().perform()
@@ -38,6 +40,19 @@ import Foundation
         // Once setup is done, the call starts or ends without opening the app.
         ControlHost.ready=true
         _ = try await StartSkydive().perform()
+        precondition(requests.take() == nil)
+        // The app button handed off to Shortcuts. Even when the original
+        // toggle would end a call, this return can only request a start.
+        let relay = CellularShortcut.shared
+        let ticket = relay.begin()!
+        precondition(relay.route(ticket, enabled: true, cellular: true, ready: true) == .shortcut)
+        _ = try await StartSkydive().perform()
+        precondition(requests.take() == .cellular(ticket))
+        precondition(relay.accept(ticket))
+        do {
+            _ = try await StartSkydive().perform()
+            preconditionFailure("A duplicate must not advance to the data switch")
+        } catch is CancellationError {}
         precondition(requests.take() == nil)
         var gate=ControlFrontGate()
         let own=ProcessInfo.processInfo.processIdentifier
@@ -60,6 +75,103 @@ import Foundation
         precondition(gate.sample(own,at:4.31) == nil)
         precondition(gate.sample(one,at:4.32) == nil)
         print("PASS background button, explicit stop, original shortcut and stable foreground")
+    }
+
+    @MainActor static func checkShortcutConfirmation(in defaults: UserDefaults) {
+        let key = CellularShortcut.confirmedFormatKey
+        let flow = CellularShortcut(defaults: defaults)
+        func stored() -> String? { defaults.string(forKey: key) }
+        func waitForReturn(_ format: CellularShortcut.NameFormat = .standard) -> UUID {
+            let id = flow.begin()!
+            precondition(flow.route(id, enabled: true, cellular: true, ready: true, format: format) == .shortcut)
+            return id
+        }
+        flow.observedWiFiStep()
+        let unrelated = waitForReturn()
+        precondition(flow.takeIntent() == .start(unrelated) && flow.accept(unrelated))
+        precondition(stored() == nil, "Direct start during wait cannot verify a shortcut")
+        let aborted = waitForReturn()
+        flow.observedWiFiStep()
+        flow.reset()
+        precondition(!flow.accept(aborted) && stored() == nil)
+        let id = waitForReturn()
+        flow.observedWiFiStep()
+        precondition(flow.takeIntent() == .start(id) && !flow.accept(aborted) && stored() == nil)
+        precondition(flow.accept(id) && stored() == CellularShortcut.NameFormat.standard.rawValue)
+        let direct = flow.begin()!
+        precondition(flow.route(direct, enabled: true, cellular: false, ready: true) == .direct)
+        let other = waitForReturn(.composed)
+        flow.failed(other)
+        flow.reset()
+        precondition(stored() == CellularShortcut.NameFormat.decomposed.rawValue)
+        let timeout = waitForReturn()
+        flow.failed(timeout)
+        precondition(stored() == nil)
+        flow.reset()
+        let english = waitForReturn(.english)
+        flow.observedWiFiStep()
+        precondition(flow.takeIntent() == .start(english) && flow.accept(english))
+        precondition(stored() == CellularShortcut.NameFormat.english.rawValue)
+        print("PASS only matching Wi-Fi step and foreground return confirm a name, recovery on missed return")
+    }
+
+    @MainActor static func checkCellularStart() async throws {
+        let url = CellularShortcut.url(for: .standard)!
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        precondition(parts.scheme == "shortcuts" && parts.host == "run-shortcut")
+        precondition(parts.queryItems == [.init(name: "name", value: "소리다이브 외출 통화")])
+        precondition(url.absoluteString.contains("%20") && !url.absoluteString.contains("+"))
+        let nfc = "소리다이브 외출 통화"
+        let nfd = nfc.decomposedStringWithCanonicalMapping
+        // Swift equality ignores normalization. URL lookup must preserve all bytes.
+        precondition(nfc.utf8.count == 29 && nfd.utf8.count == 62)
+        precondition(url.absoluteString.hasPrefix("shortcuts://run-shortcut?name=%E1%84%89"))
+        let names: [(CellularShortcut.NameFormat, String)] = [
+            (.standard, nfd), (.decomposed, nfd), (.composed, nfc), (.english, "SoriDiveCellular")
+        ]
+        for (format, name) in names {
+            for dest in [CellularShortcut.Destination.run, .editor] {
+                let address = CellularShortcut.url(for: format, destination: dest)!
+                let parsed = URLComponents(url: address, resolvingAgainstBaseURL: false)!
+                precondition(parsed.host == (dest == .editor ? "open-shortcut" : "run-shortcut"))
+                precondition(parsed.queryItems?.count == 1 && parsed.queryItems?.first?.name == "name")
+                precondition(parsed.queryItems!.first!.value!.utf8.elementsEqual(name.utf8))
+                precondition(!address.absoluteString.contains("%25"))
+            }
+        }
+        print("PASS exact NFD, NFC and ASCII encoded names, editor-only check, no double escaping")
+        for enabled in [true, false] {
+            for cellular in [true, false] {
+                for ready in [true, false] {
+                    let test = CellularShortcut()
+                    let id = test.begin()!
+                    precondition(test.begin() == nil && test.takeIntent() == .ignore)
+                    precondition(test.route(UUID(), enabled: true, cellular: true, ready: true) == .ignore)
+                    let result = test.route(id, enabled: enabled, cellular: cellular, ready: ready)
+                    precondition(result == (!ready ? .ignore : enabled && cellular ? .shortcut : .direct))
+                    if result == .shortcut {
+                        precondition(test.takeIntent() == .start(id))
+                        precondition(test.takeIntent() == .ignore && !test.accept(UUID()))
+                        precondition(test.accept(id) && !test.accept(id))
+                        precondition(test.takeIntent() == .ignore)
+                    }
+                    precondition(test.state == .idle)
+                }
+            }
+        }
+        let interrupted = CellularShortcut()
+        let old = interrupted.begin()!
+        interrupted.reset()
+        precondition(interrupted.route(old, enabled: true, cellular: true, ready: true) == .ignore)
+        let id = interrupted.begin()!
+        precondition(interrupted.route(id, enabled: true, cellular: true, ready: true) == .shortcut)
+        interrupted.failed(old)
+        precondition(interrupted.state == .waiting(id))
+        interrupted.failed(id)
+        precondition(interrupted.state == .help && interrupted.takeIntent() == .ignore)
+        interrupted.reset()
+        precondition(!interrupted.accept(id) && interrupted.takeIntent() == .ignore)
+        print("PASS cellular URL, no clipboard or callback, manual fallback and one-shot return")
     }
 
     @MainActor static func checkControlSync() async {

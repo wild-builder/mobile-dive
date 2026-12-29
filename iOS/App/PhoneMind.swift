@@ -79,7 +79,8 @@ import DiveMind
         case .downloading(let bytes): "downloading, \(bytes * 100 / Int64(MindDownload.bytes))%"
         case .preparing(let since, let part): "preparing part \(part) for \(Int(-since.timeIntervalSinceNow)) s"
         case .ready: "prepared"
-        case .failed(let why): "failed: \(why)"
+        // The on-screen explanation can contain a disk-space estimate.
+        case .failed: "failed"
         }
         return "Sico-GUI 4B, \(now)" + (mending.map { ", repairing for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (again.map { ", iOS prepares it again for \(Int(-$0.timeIntervalSinceNow)) s" } ?? "") + (took > 0 ? ", preparing took \(Int(took)) s" : "") + (tested.map { ", test: \($0)" } ?? "") + ", thinks \(thinks ? "always" : "when stuck")"
     }
@@ -139,6 +140,9 @@ import DiveMind
                 hold.end(false)
                 MindLog.add("download stopped")
                 state = .waiting
+            } catch let shortage as SpaceNeeded {
+                hold.end(false)
+                state = .failed("Free up \(shortage.gigabytes) GB on this iPhone, then try again.")
             } catch {
                 hold.end(false)
                 MindLog.add("preparing failed · \(error) · \(MindLog.vitals())")
@@ -187,14 +191,16 @@ import DiveMind
                     bytes += (try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
                 }
             }
-            let free = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()))?[.systemFreeSize] as? Int64 ?? 0
-            return String(format: "%d MB made in %d files, %.2f GB free", bytes / 1_000_000, count, Double(free) / 1e9)
+            return "\(bytes / 1_000_000) MB made in \(count) files"
         }.value
     }
     private static func plain(_ error: Error) -> String {
         let code = error as NSError
         return code.localizedDescription + " (\(code.domain) \(code.code))"
     }
+    /// Only shown locally. Keep disk capacity and estimates out of loggable errors.
+    private struct SpaceNeeded: Error { let gigabytes: Int64 }
+
     /// Downloads what is missing, then moves the whole folder to its place.
     private func fetch() async throws {
         guard !Self.here else { return }
@@ -204,7 +210,7 @@ import DiveMind
         // Room for what is still to come, and for what iOS makes from it.
         let free = try URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
         let need = Int64(MindDownload.unpacked) * (Int64(MindDownload.bytes) - before) / Int64(MindDownload.bytes) + 5_000_000_000
-        guard free > need else { throw FlightFault.session("Free up \((need - free) / 1_000_000_000 + 1) GB on this iPhone, then try again.") }
+        guard free > need else { throw SpaceNeeded(gigabytes: (need - free) / 1_000_000_000 + 1) }
         let start = Date()
         MindLog.add("downloading \((Int64(MindDownload.bytes) - before) / 1_000_000) MB")
         let watch = Task {
@@ -529,7 +535,7 @@ import DiveMind
         watchers.forEach(NotificationCenter.default.removeObserver)
         PhoneMind.shared.held = false
         guard let task else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier); return }
-        task.updateTitle(ok ? "The AI is ready" : "That didn’t work", subtitle: "Open Mobile Dive")
+        task.updateTitle(ok ? SoriBrand.text("AI 준비 완료", "The AI is ready") : SoriBrand.text("AI 준비 실패", "That didn’t work"), subtitle: SoriBrand.text("소리다이브 열기", "Open SoriDive"))
         task.progress.completedUnitCount = task.progress.totalUnitCount
         task.setTaskCompleted(success: ok)
         self.task = nil

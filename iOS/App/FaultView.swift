@@ -5,7 +5,7 @@ import UIKit
 struct FaultSteps: View {
     let fault: FlightFault
     var body: some View {
-        if !fault.steps.isEmpty { FlightSteps(steps: fault.steps).accessibilityIdentifier("flight.fault.steps") }
+        if !fault.steps.isEmpty { FlightSteps(steps: SoriFault.steps(fault)).accessibilityIdentifier("flight.fault.steps") }
     }
 }
 
@@ -18,7 +18,7 @@ struct FaultDetailsButton: View {
         Button { showing = true } label: {
             HStack(spacing: 6) {
                 Text("Details")
-                Text(fault.label).foregroundStyle(FlightPalette.detail)
+                Text(fault.label).font(.subheadline.monospacedDigit()).foregroundStyle(FlightPalette.detail)
             }
         }
         .buttonStyle(FlightTextButton())
@@ -35,7 +35,7 @@ struct FaultSheet: View {
     @State private var copied = false
     var body: some View {
         FlightPage(title: "\(fault.label)", id: "flight.fault.done", close: { dismiss() }) {
-            FlightTitle(title: fault.title, words: fault.message)
+            FlightTitle(title: SoriFault.title(fault), words: SoriFault.message(fault))
             FlightSection {
                 Link(destination: fault.link) {
                     FlightRow(title: "Read the guide", icon: "book") { RowArrow(value: "\(fault.label)", leaves: true) }
@@ -47,10 +47,10 @@ struct FaultSheet: View {
                     ? "What you said, each step it took, setup steps, times, iPhone model and iOS version. Never pictures or accounts. Nothing is sent unless you share it."
                     : "Setup steps, counts, sound levels, screen sizes, iPhone model and iOS version. Never names, accounts or what was on screen. Nothing is sent unless you share it.") {
                 ScrollView(.horizontal) {
-                    Text(verbatim: report).font(.caption.monospaced()).lineSpacing(4).textSelection(.enabled).padding(18)
+                    Text(verbatim: report).font(.caption.monospaced()).privacySensitive().lineSpacing(4).textSelection(.enabled).padding(18)
                         .accessibilityIdentifier("flight.fault.report")
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.visible)
             }
         } bottom: {
             // Always in view, also on a short screen.

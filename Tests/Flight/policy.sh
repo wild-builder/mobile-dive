@@ -10,10 +10,13 @@ swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,O
 "$work/moves"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$work/Phase.swift"
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{StartAction,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
+    iOS/App/{StartAction,SoriCellular,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
 "$work/controls"
+swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,RouterSetup,RouterModels,SoriSharing}.swift \
+    Tests/WildBuilder/Sharing.swift -o "$work/sharing"
+"$work/sharing"
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/AirplaneStep.swift "$work/Phase.swift" Tests/Flight/Steps.swift -o "$work/steps"
+    iOS/App/{AirplaneStep,SoriCellular}.swift "$work/Phase.swift" Tests/Flight/Steps.swift -o "$work/steps"
 "$work/steps"
 # Build 23 crashed on every notification tap. The async form of this callback
 # finishes off the main thread, and iOS ends an app that does that.

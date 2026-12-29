@@ -1,3 +1,4 @@
+// Modified by Wild Builder to limit recovery to the app's own connection.
 #ifndef DIVE_FLIGHT_CONTEXT_H
 #define DIVE_FLIGHT_CONTEXT_H
 #include <stdint.h>
@@ -17,9 +18,6 @@ char *flight_context_read(FlightContext *, RRDevice *, uint32_t timeout_ms);
 // What the app in front calls its controls and where they are, for the AI on
 // this phone. Never what was typed. Same rules as flight_context_read.
 char *flight_context_names(FlightContext *, RRDevice *, uint32_t timeout_ms);
-// Ends iOS's helper for these lookups after it stopped answering. iOS starts it
-// again with the next lookup. False when that wasn't possible.
-bool flight_context_heal(RRDevice *);
 
 // Which of the phone's own screens is lit, its size and how it is turned. Safe
 // beside inputs. Notes a fold, so the next touch goes to the lit screen.
@@ -44,6 +42,10 @@ char *flight_bring_back(FlightNames *, RRDevice *, int32_t pid);
 // The label of the app a process belongs to, for the owner's own report. Null
 // when it can't tell.
 char *flight_front_name(FlightNames *, RRDevice *, int32_t pid);
+
+// Main app identifier for local input routing only. Null on unknown or
+// ambiguous identity. Recheck the foreground PID before input.
+char *flight_front_bundle(FlightNames *, RRDevice *, int32_t pid);
 
 // Open an https address in Safari. Sends no input.
 char *flight_open_page(RRDevice *, const char *address);

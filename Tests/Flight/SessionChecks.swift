@@ -109,6 +109,8 @@ import zlib
         let test = TestSession()
         test.frame=fixture
         try await shoppingChecks(fixture)
+        try await recoveryInputChecks(fixture)
+        try await zeroInputChecks(fixture)
         precondition(ScreenFrame.hasContrast(fixture))
         test.perform = { gesture in try await test.deliver(gesture,id:test.ticket) }
         test.onError = {_ in test.ended = true}
@@ -124,6 +126,7 @@ import zlib
             precondition(got==expected && !test.ended,"\(got)")
         }
         try await pasteChecks(fixture)
+        try await chatChecks(fixture)
         // A long text goes in pieces, and stops when the view changes under it.
         for cut in [false, true] {
             let long=TestSession()
@@ -487,29 +490,47 @@ typealias FlightDriver=TestDriver
 final class TestDriver {
     typealias Delivery=Outcome
     var top:Int32=42,foreground="카카오톡",pasted=[String]()
+    var chatBundle="com.openai.chat"
     func name(of pid:Int32)async->String? {foreground}
+    var exactID:String?
+    var onLookup:(()->Void)?
+    func bundle(of pid:Int32)async->String? {
+        onLookup?()
+        if let exactID {return exactID}
+        return await resolve(foreground)
+    }
     func paste(_ line:KoreanLine,before:Double)async->Outcome {pasted.append(line.text);return result}
     enum Outcome {case changed,uncertain,sent}
     var reads=0,attempts=0,result=Outcome.sent,times=[Double]()
     var onTap:((Double,Double)->Void)?
+    var began:Double?
+    func issueTimed(_ c:Gesture,app:String?=nil,before:Double)async->(delivery:Outcome,started:Double?) {
+        (await issue(c,app:app,before:before),began)
+    }
     func issue(_ c:Gesture,app:String?,before:Double)async->Outcome {
         if case let .tap(x,y)=c {onTap?(x,y)}
         attempts+=1;times.append(ProcessInfo.processInfo.systemUptime);return result
     }
-    func resolve(_ name:String)async->String?{["카카오톡":"com.iwilab.KakaoTalk","메모":"com.apple.mobilenotes","NAVER":"com.nhncorp.NaverSearch","Coupang":"com.coupang.Coupang"][name]}
-    func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:top) }
+    func resolve(_ name:String)async->String?{
+        if name.lowercased()=="chatgpt" {return chatBundle}
+        return ["카카오톡":"com.iwilab.KakaoTalk","메모":"com.apple.mobilenotes","NAVER":"com.nhncorp.NaverSearch","Coupang":"com.coupang.Coupang"][name]
+    }
+    var missing=Set<Int>()
+    func current()async->FlightScene?{ reads+=1;return missing.contains(reads) ? nil : FlightScene(ok:true,pid:top) }
 }
 // On the main actor like PhoneSession, whose code runs in here.
 @MainActor final class TestSession {
     var brain=Brain.skydive,draftTest=false
     var inputCounts=[String:Int]()
     var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
+    var chatDraft:(ticket:UUID,view:UInt64)?
+    var pasteCutoff:Double?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
     var ended=false,active=true,alive=true,checking=false,pending=false
     var frame:CGImage?
-    var lastFrameAt=1e9,lastContext=0.0,arriving=0.0,tapped=0.0,changed=0.0
+    var lastFrameAt=1e9,lastContext=0.0,arriving=0.0,tapped=0.0,tapBegan=0.0,changed=0.0
     var movedAt=0.0,switchedAt=0.0,sent=[(captured:Double,at:Double)](),settled=0,confirmed=0
     let beat:AsyncStream<Void>.Continuation?=nil
     func settle()async throws {settled+=1}

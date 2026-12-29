@@ -13,9 +13,9 @@ struct RouterPage: View {
 }
 struct RouterWords: View {
     var body: some View {
-        FlightTitle(title: "Pick your own models", words: "No ChatGPT plan needed. Experimental.")
+        FlightTitle(title: String(localized: "Pick your own models"), words: String(localized: "No ChatGPT plan needed. Experimental."))
         FlightSection {
-            FlightRow(title: "Pay as you go", note: "About 7¢ a request or 22¢ an hour. $1 is enough to start.", icon: "creditcard")
+            FlightRow(title: "Pay as you go", note: "Your OpenRouter balance covers voice and model usage. Costs vary by model and call length.", icon: "creditcard")
             FlightRow(title: "What is shared", note: "ElevenLabs hears you. Your model sees the screen.", icon: "eye")
         }
     }
@@ -28,11 +28,11 @@ struct RouterButtons: View {
     var body: some View {
         VStack(spacing: 6) {
             if let trouble {
-                Text(trouble).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.bottom, 4)
+                Text(SoriBrand.localized(trouble)).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.bottom, 4)
                     .accessibilityIdentifier("router.trouble")
             }
             Button("Connect OpenRouter", action: connect).buttonStyle(FlightButton()).accessibilityIdentifier("router.connect")
-            Button(checking ? "Checking…" : "Paste a key instead", action: add).buttonStyle(FlightTextButton()).disabled(checking)
+            Button(checking ? String(localized: "Checking…") : String(localized: "Paste a key instead"), action: add).buttonStyle(FlightTextButton()).disabled(checking)
                 .accessibilityIdentifier("router.paste")
         }
         .frame(maxWidth: 480).frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)

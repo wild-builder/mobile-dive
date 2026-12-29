@@ -20,7 +20,7 @@ struct AdvancedPage: View {
                 Switch(title: "Instant commands", note: "Such as “Open Maps”, in English", on: $setup.instant)
             }
             FlightSection(title: "Extra instructions") {
-                Words(text: $setup.tuning.words.words, prompt: "Always use metric units.", id: "ai.words")
+                Words(text: $setup.tuning.words.words, prompt: String(localized: "Always use metric units."), id: "ai.words")
             }
             FlightSection(title: "Request JSON", footer: trouble) {
                 Words(text: $setup.tuning.json.words, prompt: #"{"top_p": 0.9}"#, code: true, id: "ai.json")
@@ -66,7 +66,8 @@ private struct OwnModel: View {
                     .onSubmit { if fresh { look() } }
                     .accessibilityLabel("Model name").accessibilityIdentifier("ai.model")
                 if fresh {
-                    Button("Use", action: look).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.ink)
+                    Button("Use", action: look).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.accent)
+                        .frame(minWidth: 44, minHeight: 44)
                         .disabled(state == .looking).accessibilityIdentifier("ai.model.use")
                 }
             }
@@ -84,7 +85,7 @@ private struct OwnModel: View {
         .onChange(of: name) { if state != .looking { state = .none } }
     }
     private func action(_ title: LocalizedStringKey, _ run: @escaping () -> Void) -> some View {
-        Button(title, action: run).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.ink).frame(minHeight: 44)
+        Button(title, action: run).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.accent).frame(minHeight: 44)
     }
     private var note: Text {
         switch state {
@@ -92,7 +93,7 @@ private struct OwnModel: View {
         case .testing: Text("Asking for one tap…").foregroundStyle(FlightPalette.detail)
         case .unknown: Text("OpenRouter lists no such model that sees and uses tools.").foregroundStyle(FlightPalette.detail)
         case .said(let words, let good): Text(words).foregroundStyle(good ? FlightPalette.good : FlightPalette.ink)
-        case .none: Text(fresh ? "Not in use yet" : "In use: \(setup.hands.name)").foregroundStyle(FlightPalette.detail)
+        case .none: Text(fresh ? String(localized: "Not in use yet") : String(localized: "In use: \(setup.hands.name)")).foregroundStyle(FlightPalette.detail)
         }
     }
     private func look() {
@@ -122,9 +123,13 @@ private struct OwnModel: View {
             case .hit(let seconds): state = .said("Hit the target in \(ModelPrice.seconds(seconds)).", good: true)
             case .turned(let pixels):
                 setup.tuning.pixels = pixels
-                state = .said("Hit the target counting in \(pixels ? "pixels" : "thousandths"), so taps now do too.", good: true)
+                state = .said(pixels ? "Target reached. Taps now use pixels." : "Target reached. Taps now use thousandths.", good: true)
             case .missed: state = .said("Missed the target. It may not suit this.", good: false)
-            case .failed(let why): state = .said("\(why)", good: false)
+            case .failed(let why):
+                let message = why.hasPrefix("OpenRouter says: ")
+                    ? String(localized: "OpenRouter response") + " · " + why.dropFirst("OpenRouter says: ".count)
+                    : SoriBrand.localized(why)
+                state = .said("\(message)", good: false)
             }
         }
     }
@@ -140,9 +145,9 @@ private struct Option<Value: Hashable>: View {
             Text(title).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
             Picker(title, selection: $choice) {
                 Text("Automatic").tag(Value?.none)
-                ForEach(choices, id: \.value) { Text($0.name).tag(Value?.some($0.value)) }
+                ForEach(choices, id: \.value) { Text(SoriBrand.localized($0.name)).tag(Value?.some($0.value)) }
             }
-            .labelsHidden().pickerStyle(.menu).tint(choice == nil ? FlightPalette.detail : FlightPalette.ink)
+            .labelsHidden().pickerStyle(.menu).tint(choice == nil ? FlightPalette.detail : FlightPalette.accent)
         }
         .padding(.leading, 18).padding(.trailing, 8).frame(minHeight: 54)
     }

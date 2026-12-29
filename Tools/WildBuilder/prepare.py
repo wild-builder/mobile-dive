@@ -69,7 +69,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staged", action="store_true",
                         help="Reuse prepared sources and dependencies. Only regenerate project settings.")
+    parser.add_argument("--cellular-shortcut", type=Path,
+                        help="Embed the reviewed Apple-signed .shortcut for this app identifier.")
     args = parser.parse_args()
+    shortcut = None
+    if args.cellular_shortcut:
+        with args.cellular_shortcut.open("rb") as source:
+            shortcut = source.read(1024 * 1024 + 1)
+        if not shortcut.startswith(b"AEA1") or not 256 < len(shortcut) <= 1024 * 1024:
+            raise SystemExit("Expected a signed shortcut archive (up to 1 MiB).")
     template = (ROOT / "iOS/project.yml").read_text(encoding="utf-8")
     project = render(template, *overrides())
     env = os.environ.copy()
@@ -80,6 +88,15 @@ def main():
         subprocess.run(["bash", "Tools/prepare.sh"], cwd=ROOT, env=env, check=True)
     if not (STAGE / "App/App.swift").is_file() or not (STAGE / "project.yml").is_file():
         raise SystemExit("Missing staged app. Run prepare.py without --staged first.")
+    # Keep app-specific signed files out of Git. Never silently reuse the
+    # previous bundle's shortcut when regenerating a staged project.
+    asset = STAGE / "App/SoriDiveCellular.dat"
+    if asset.is_symlink() or asset.parent.is_symlink():
+        raise SystemExit("Unexpected shortcut resource symlink.")
+    asset.unlink(missing_ok=True)
+    if shortcut:
+        with asset.open("xb") as resource:
+            resource.write(shortcut)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=STAGE, delete=False) as out:
         out.write(project)
     Path(out.name).replace(STAGE / "project.yml")

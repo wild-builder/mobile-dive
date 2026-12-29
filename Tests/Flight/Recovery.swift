@@ -1,3 +1,4 @@
+// Modified by Wild Builder to check recovery and cancellation on a failed reconnect.
 // The script inserts the real monitoring and retry code into this controlled session.
 import Foundation
 enum State { case live, background, ready }
@@ -31,10 +32,12 @@ class Feed {
     init(names:Int=7){self.names=names}
     func prepare()async{prepared+=1}
     func current(budget:Int=650)async->FlightScene?{failed ? nil:FlightScene(ok:true,pid:42)}
-    var heals=0
-    func heal()async->Bool {heals+=1;return true}
     func reopenContext()async->FlightScene? {resets+=1;return nil}
-    func open(_ data:Data,port:UInt16)async->FlightAttempt {.at(.done,.none,port:port)}
+    static var onOpen:((FlightDriver)->Void)?
+    func open(_ data:Data,port:UInt16)async->FlightAttempt {
+        Self.onOpen?(self)
+        return .at(.done,.none,port:port)
+    }
     func close()async{closed=true}
 }
 @main @MainActor final class Trial {
@@ -45,7 +48,7 @@ class Feed {
     var lastApp:String?,outside:Int32=0,stranger:Int32?,stuck=false,switches=0
     var monitor:Task<Void,Never>?, pending=false,arriving=0.0,recovery=ControlRecovery(),recoveryCount=0,messages=[SessionNotices.Event]()
     lazy var notices=SessionNotices{self.messages.append($0)}
-    var healedAt=0.0,ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
+    var ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
     /// The clock moves in steps, and says when the call was found forgotten.
     func quiet(from start:Double,to end:Double,_ each:(Double)->Void={_ in})->Double? {
         askedAt=start;renewedAt=start
@@ -55,7 +58,39 @@ class Feed {
     func audit(_ s:String){precondition(s=="recovering")}
     func tell(_ front:Int32){}
     func advance(_ time:Double){now=time;capture?.lastAudioAt=time}
+    static func failedReplacement(stop:Bool)async throws {
+        let t=Trial(),old=t.driver!
+        var candidate:FlightDriver?
+        old.failed=true
+        FlightDriver.onOpen={driver in
+            candidate=driver
+            driver.failed=true
+            if stop {t.monitor?.cancel()}
+        }
+        defer {FlightDriver.onOpen=nil;t.monitor?.cancel();t.notices.recovered()}
+        // The first two reader resets failed. Try a fresh paired connection.
+        for time in [4.0,7.0] {precondition(t.recovery.step(at:time,lastValid:0) == .reopenContext)}
+        t.advance(80)
+        t.supervise(t.ticket)
+        for _ in 0..<200 where candidate?.closed != true {try await Task.sleep(for:.milliseconds(25))}
+        precondition(candidate?.closed==true && t.driver===old && !old.closed)
+        precondition(t.recovery.paused && !t.ready(t.ticket) && t.session?.fences==1)
+        if stop {
+            await t.monitor?.value
+            precondition(old.resets==0 && t.session?.revisions==0)
+            return
+        }
+        // A failed replacement can only retry the original reader. No input
+        // resumes until the foreground is known and the old view is retired.
+        precondition(old.resets==1 && t.session?.revisions==0)
+        old.failed=false
+        for _ in 0..<200 where t.recovery.paused {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.ready(t.ticket) && t.session?.revisions==1 && t.session?.fences==1)
+    }
     static func main()async throws {
+        try await failedReplacement(stop:false)
+        try await failedReplacement(stop:true)
+        print("Passed failed reconnect, input fence, fresh foreground and cancellation checks")
         let t=Trial(), old=t.driver!
         old.failed=true
         t.advance(4)
@@ -69,7 +104,7 @@ class Feed {
         precondition(t.recoveryCount==0 && t.session?.fences==0)
         t.advance(12)
         for _ in 0..<200 where t.driver===old || t.recovery.paused || t.driver?.prepared != 1 {try await Task.sleep(for:.milliseconds(25))}
-        precondition(t.driver !== old && old.closed && old.heals==0 && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
+        precondition(t.driver !== old && old.closed && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
         precondition(t.recoveryCount==1 && t.session?.fences==1 && t.session?.revisions==1)
         precondition(t.messages.isEmpty)
         // An app that opens by itself starts a new view. One the session asked

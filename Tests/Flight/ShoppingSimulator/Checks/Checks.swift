@@ -1,5 +1,21 @@
+import CoreImage
 import UIKit
 import XCTest
+
+@MainActor extension XCTestCase {
+    // Match Capture.render's size limit. The screen seen during a call is
+    // smaller than a full-resolution simulator screenshot.
+    private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
+    func capturedKeyboard(allowDigits: Bool = false) throws -> KoreanGrid? {
+        let shot = XCUIScreen.main.screenshot()
+        let source = CIImage(cgImage: try XCTUnwrap(shot.image.cgImage))
+        let ratio = min(1, 1536 / source.extent.height)
+        let scaled = source.transformed(by: CGAffineTransform(scaleX: ratio, y: ratio))
+        let frame = try XCTUnwrap(Self.renderer.createCGImage(scaled, from: scaled.extent.integral,
+            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))
+        return KoreanGrid.detect(frame, allowDigits: allowDigits)
+    }
+}
 
 @MainActor final class Checks: XCTestCase {
     private func keyboard(_ app: XCUIApplication) throws -> KoreanGrid {
@@ -9,8 +25,7 @@ import XCTest
             app.launch()
             XCTAssertTrue(app.textFields["query"].waitForExistence(timeout: 7))
             Thread.sleep(forTimeInterval: 1.45)
-            let shot = XCUIScreen.main.screenshot()
-            if let grid = KoreanGrid.detect(try XCTUnwrap(shot.image.cgImage)) {
+            if let grid = try capturedKeyboard() {
                 return grid
             }
         }
@@ -26,9 +41,9 @@ import XCTest
         let sequence = grid.sequence(for: try XCTUnwrap(KoreanKeys(words)))
         XCTAssertFalse(sequence.isEmpty)
         for stroke in sequence {
-            let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-            let current = try XCTUnwrap(KoreanGrid.detect(image, allowDigits: stroke.digits))
-            guard current.digits == stroke.digits, grid.matches(current) else {
+            let current = try XCTUnwrap(capturedKeyboard(allowDigits: stroke.digits))
+            guard current.digits == stroke.digits, current.symbols == stroke.symbols,
+                  stroke.latin == nil, grid.matches(current) else {
                 XCTFail("Keyboard moved or changed unexpectedly")
                 return
             }
@@ -50,6 +65,10 @@ import XCTest
     func testDigits() throws { try enter("아이폰 18") }
     func testMixed() throws { try enter("아이폰 18 케이스") }
 
+    func testPrice() throws { try enter("할인 12.5%") }
+    func testWebSymbols() throws { try enter("책 2+1-3/4", flags: ["web"]) }
+    func testPunctuation() throws { try enter("가.,?!-/:;()&@#%*+=나", flags: ["noauto"]) }
+
     func testGlobe() throws {
         let app = XCUIApplication()
         app.launchArguments = ["english"]
@@ -58,7 +77,6 @@ import XCTest
         let point = try XCTUnwrap(grid.globe)
         app.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
         Thread.sleep(forTimeInterval: 0.65)
-        let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-        XCTAssertTrue(try XCTUnwrap(KoreanGrid.detect(image)).korean)
+        XCTAssertTrue(try XCTUnwrap(capturedKeyboard()).korean)
     }
 }
