@@ -13,6 +13,7 @@ enum RouterVault { static func read() -> String? { nil } }
         }
         precondition(read("tap", #"{"x":294,"y":640,"then":[{"target":"5","x":147,"y":320}]}"#) == .taps([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.25, y: 0.25)]))
         guard case .refused = read("tap", #"{"x":294,"y":640,"then":[{"x":900,"y":320}]}"#) else { preconditionFailure() }
+        guard case .refused = read("tap", #"{"x":294,"y":640,"then":[{"x":true,"y":320}]}"#) else { preconditionFailure() }
         precondition(read("press_and_hold", #"{"target":"Mail","x":294,"y":640}"#) == .hold(0.5, 0.5, Gesture.press) && read("press_and_hold", #"{"x":294,"y":640,"seconds":3}"#) == .hold(0.5, 0.5, 3))
         // Two apps side by side on an open iPhone Duo: only a phone that folds is told, and
         // every step is one a model already has. Home, an icon's menu, then two taps.
@@ -22,6 +23,16 @@ enum RouterVault { static func read() -> String? { nil } }
               case .tap = read("tap", #"{"target":"Open in Split View","x":560,"y":790}"#, (1280, 900)) else { preconditionFailure() }
         // To see what is further down, the finger moves up.
         guard case .gestures(let down) = read("scroll", #"{"direction":"down","amount":"page"}"#), case .drag(_, let from, _, let to, _) = down[0], from > to else { preconditionFailure() }
+        guard case .gestures(let panel) = read("scroll", #"{"direction":"down","amount":"half","x":147}"#),
+              case .drag(0.25, _, 0.25, _, _) = panel[0] else { preconditionFailure() }
+        for bad in [#"{"direction":"up","x":589}"#, #"{"direction":"down","y":false}"#] {
+            guard case .refused = read("scroll", bad) else { preconditionFailure() }
+        }
+        // Sliders and text handles need exact endpoints. Only picker wheels need extra travel.
+        precondition(read("drag", #"{"from_x":147,"from_y":960,"to_x":147,"to_y":320}"#) ==
+                     .gestures([.drag(0.25, 0.75, 0.25, 0.25, 0.4)]))
+        precondition(read("drag", #"{"from_x":147,"from_y":960,"to_x":147,"to_y":320,"wheel":true}"#) ==
+                     .gestures([.drag(0.25, 0.75, 0.25, 0.25 - 0.0115, 0.4)]))
         // Everything a model can ask for is a gesture the phone takes.
         for (name, json) in [("scroll", #"{"direction":"left","amount":"half"}"#), ("press", #"{"button":"back"}"#), ("press", #"{"button":"delete","times":3}"#),
                              ("open_app", #"{"name":"App Store"}"#), ("drag", #"{"from_x":10,"from_y":10,"to_x":500,"to_y":10}"#), ("scroll", #"{"direction":"up","amount":"page","y":1279}"#)] {
@@ -30,12 +41,13 @@ enum RouterVault { static func read() -> String? { nil } }
         }
         // Long and curly text goes in pieces the keyboard has.
         guard case .gestures(let typed) = read("type_text", "{\"text\":\"\u{201C}Caf\u{E9}\u{201D} " + String(repeating: "a", count: 300) + "\",\"submit\":true}") else { preconditionFailure() }
-        precondition(typed.count == 4 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
+        precondition(typed.count == 9 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
         guard case .refused = read("type_text", #"{"text":"日本"}"#) else { preconditionFailure() }
         let us = TypingLayout.selected(TypingLayout.defaultID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
         let phrase = "İstanbul, Iğdır, Çeşme, Özgür, ŞÜKRÜ! 50 ₺"
-        precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) == [.text(phrase)])
+        precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) ==
+                     [.text(String(phrase.prefix(40))),.text(String(phrase.dropFirst(40)))])
         precondition(PhoneMove.typing("Çay\r\n“İyi”", layout: turkishQ) == [.text("Çay"), .enter, .text("\"İyi\"")])
         precondition(PhoneMove.typing("Café", layout: us) == [.text("Café")])
         precondition(PhoneMove.typing("Çay🧭", layout: turkishQ) == nil)
@@ -44,7 +56,7 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(PhoneMove.typing("hello", layout: .screen) == nil)
         precondition(!PhoneMove.tools(pixels: false, layout: .screen).contains { $0["name"] as? String == "type_text" })
         precondition(us.refusal("Şükrü ş").contains("US keyboard doesn't have Ş ş."))
-        let prefix = String(repeating: "a", count: 119)
+        let prefix = String(repeating: "a", count: 40)
         let chunks = PhoneMove.typing(prefix + "ışık", layout: turkishQ)
         precondition(chunks == [.text(prefix), .text("ışık")])
         precondition(chunks!.allSatisfy { FlightPolicy.supports($0, layout: turkishQ) })

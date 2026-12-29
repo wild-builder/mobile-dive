@@ -2058,13 +2058,13 @@
         }
       }
     },
-    "For fixing a problem. What you said, each step and any errors, only on your clipboard.": {
+    "Copy action types and errors to the clipboard for troubleshooting. Speech, typed text and screen contents are omitted.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "문제 해결을 위해 말씀하신 내용, 동작과 오류를 클립보드에 복사해요. 공유 전에 내용을 확인하세요."
+            "value": "문제 해결을 위해 동작 종류와 오류를 클립보드에 복사해요. 말씀하신 내용, 입력한 글과 화면 내용은 제외해요."
           }
         }
       }
@@ -4610,13 +4610,13 @@
         }
       }
     },
-    "Review reports before copying or sharing them. Local AI reports can include what you said.": {
+    "Review reports before copying or sharing them. Local AI diagnostics include action types and text lengths.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보고서를 복사하거나 공유하기 전에 내용을 확인하세요. 기기 내 AI의 보고서에는 말씀하신 내용이 포함될 수 있어요."
+            "value": "보고서를 복사하거나 공유하기 전에 내용을 확인하세요. 기기 내 AI 진단 기록에는 동작 종류와 글자 수가 포함돼요."
           }
         }
       }
@@ -7536,13 +7536,13 @@
         }
       }
     },
-    "What you said, each step it took, setup steps, times, iPhone model and iOS version. Never pictures or accounts. Nothing is sent unless you share it.": {
+    "Includes action types, text lengths, setup steps, timing, iPhone model and iOS version. Speech, typed text and screen contents are omitted. Only sent when you share it.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "말씀하신 내용, AI 동작, 설정 과정, 시간, 기종과 iOS 버전이 포함돼요. 사진과 계정은 포함되지 않아요. 직접 공유할 때만 전송돼요."
+            "value": "동작 종류, 글자 수, 설정 과정, 소요 시간, 기종과 iOS 버전이 포함돼요. 말씀하신 내용, 입력한 글과 화면 내용은 제외해요. 직접 공유할 때만 전송돼요."
           }
         }
       }

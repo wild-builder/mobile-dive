@@ -38,7 +38,7 @@ struct MindSections: View {
                     } message: { Text("To use it again, you download and set it up again.") }
             }
         }
-        FlightSection(footer: "For fixing a problem. What you said, each step and any errors, only on your clipboard.") {
+        FlightSection(footer: "Copy action types and errors to the clipboard for troubleshooting. Speech, typed text and screen contents are omitted.") {
             CopyReport { MindReport.text() }
         }
     }

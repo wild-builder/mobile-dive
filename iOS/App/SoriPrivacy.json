@@ -28,8 +28,8 @@
     "en": ["Korean input and notifications", "Pasting Korean text in Notes, KakaoTalk or ChatGPT replaces the clipboard and can sync it to other Apple devices. Drafts may remain in the target app. Adjust notification previews in iPhone Settings if you do not want replies on your Lock Screen."]
   },
   {
-    "ko": ["보관과 삭제", "기기에는 연결 기록과 오류 정보가 남습니다. 로컬 AI 진단 기록에는 인식한 문장과 작업 내용이 포함될 수 있습니다. 기록은 교체되거나 앱 데이터가 삭제될 때까지 남습니다. 공유 전 보고서를 확인하세요. 설정에서 로그아웃하고 iPhone 연결에서 페어링을 삭제하세요. 필요하면 iOS에서 VPN 및 개발자 신뢰를 따로 해제하고 앱을 삭제하세요."],
-    "en": ["Retention and deletion", "Connection and error records stay on the device. Local AI logs may include recognized speech and actions. Records persist until replaced or app data is deleted. Inspect reports before sharing. Sign out in Settings and remove pairing in iPhone and VPN. If needed, separately remove the VPN and developer trust in iOS and delete the app."]
+    "ko": ["보관과 삭제", "기기에는 연결 기록과 오류 정보가 남습니다. 기록은 교체되거나 앱 데이터가 삭제될 때까지 남습니다. 빌드 73부터 기기 내 AI는 동작 종류, 글자 수, 시간과 오류를 진단용으로 기록하며, 인식한 문장과 입력한 글, 화면 내용은 기록하지 않습니다. 이 진단 파일은 백업에서 제외되며 모델을 삭제하면 함께 지워집니다. 업데이트 후 앱을 처음 열 때 이전 버전의 기기 내 AI 진단 파일을 삭제합니다. 공유 전 보고서를 확인하세요. 설정에서 로그아웃하고 iPhone 연결에서 페어링을 삭제하세요. 필요하면 iOS에서 VPN 및 개발자 신뢰를 따로 해제하고 앱을 삭제하세요."],
+    "en": ["Retention and deletion", "Connection and error records stay on the device. Records persist until replaced or app data is deleted. Starting in build 73, Local AI logs action types, text lengths, timings and errors. It omits transcripts, typed text and screen contents. The app excludes this log from backups, deletes it when you remove the model and removes the legacy log when you first open the updated app. Inspect reports before sharing. Sign out in Settings and remove pairing in iPhone and VPN. If needed, separately remove the VPN and developer trust in iOS and delete the app."]
   },
   {
     "ko": ["동의 철회와 문의", "통화가 끝나면 설정 → 개인정보 보호에서 외부 AI 공유 동의를 철회할 수 있습니다. iOS 설정에서 마이크 권한도 해제할 수 있습니다. 이미 전송된 자료의 삭제는 해당 서비스에 요청하세요. 베타 피드백과 개인정보 관련 문의는 TestFlight의 개발자 연락처를 이용하세요. 인증 코드, 대화 내용, 기기 식별 정보는 보내지 마세요."],

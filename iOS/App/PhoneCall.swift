@@ -46,15 +46,15 @@ extension SoloAudio: VoiceInput {}
     func changeView(_ revision: UInt64, after time: Double)
     /// Steps planned before now no longer count.
     func fence()
-    /// Do not act on a frame captured before the draft was pasted.
-    func fenceAfterPaste()
+    /// Require pixels captured after an edit or input service recovery.
+    func requireFreshFrame()
     func say(_ text: String) -> Bool
     func answer(_ id: UUID, _ yes: Bool)
     func close()
 }
 extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
-    func fenceAfterPaste() { fence() }
+    func requireFreshFrame() { fence() }
 }
 extension PhoneSession: PhoneCall {
     var voice: any VoiceInput { input }
