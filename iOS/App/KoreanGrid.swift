@@ -10,6 +10,7 @@ struct KoreanGrid: Sendable {
     let globe:CGPoint?
     var digits=false
     var symbols=false
+    var letters:CGPoint?=nil
     var uppercase=false
     var qwerty=false
     static let rows=["qwertyuiop","asdfghjkl","zxcvbnm"]
@@ -78,8 +79,14 @@ struct KoreanGrid: Sendable {
                 let symbols=nine.w>=8 && nine.h>=8 && zero.w>=7 && (3...9).contains(zero.h) &&
                     semi.w>=7 && (2...8).contains(semi.h)
                 guard digits || symbols else {continue}
+                // Only the full number/symbol layer has a labelled return
+                // to letters here. A dedicated number pad must never be tapped.
+                let bottom=a+3*step
+                let key=glyph(30,bottom)
+                let letters:CGPoint? = key.w>=12 && key.h>=9 && key.count>=30
+                    ? CGPoint(x:0.074,y:Double(bottom)/Double(h)) : nil
                 return Self(korean:false,top:Double(a)/Double(h),pitch:Double(step)/Double(h),
-                            globe:nil,digits:true,symbols:symbols)
+                            globe:nil,digits:true,symbols:symbols,letters:letters)
             }
             guard let (b,_)=run(1,a+16,a+92).first,(43...66).contains(b-a),
                   let (c,_)=run(2,b+16,b+92).first,abs(c-b-(b-a))<=4 else {continue}
@@ -108,13 +115,18 @@ struct KoreanGrid: Sendable {
     }
 
     func matches(_ other:Self)->Bool {
-        korean && (other.korean || other.digits) && abs(top-other.top)<0.011 && abs(pitch-other.pitch)<0.006
+        korean && (other.korean || other.digits) && aligned(with:other)
+    }
+    func aligned(with other:Self)->Bool {
+        abs(top-other.top)<0.011 && abs(pitch-other.pitch)<0.006
     }
     struct Stroke {
         let point:CGPoint
         let digits:Bool
         let symbols:Bool
         let changesLayer:Bool
+        var shift=false
+        var insertsText:Bool { !changesLayer && !shift }
         // Dispatch through the separately verified English keyboard, never
         // through a Hangul position (the same letter may stand for a jamo).
         var latin:Character?=nil
@@ -126,8 +138,8 @@ struct KoreanGrid: Sendable {
     func sequence(for keys:KoreanKeys)->[Stroke] {
         guard korean else {return []}
         var points=[Stroke](),numeric=false,secondary=false
-        func add(_ x:Double,_ row:Int,switching:Bool=false) {
-            points.append(Stroke(point:CGPoint(x:x,y:top+Double(row)*pitch),digits:numeric,symbols:secondary,changesLayer:switching))
+        func add(_ x:Double,_ row:Int,switching:Bool=false,shift:Bool=false) {
+            points.append(Stroke(point:CGPoint(x:x,y:top+Double(row)*pitch),digits:numeric,symbols:secondary,changesLayer:switching,shift:shift))
             guard switching else {return}
             if row==2 {secondary.toggle()}
             else {numeric.toggle();secondary=false}
@@ -150,7 +162,7 @@ struct KoreanGrid: Sendable {
             let base=Character(key.lowercased())
             guard let row=Self.rows.firstIndex(where:{$0.contains(base)}),
                   let index=Array(Self.rows[row]).firstIndex(of:base) else {return []}
-            if key.isUppercase {add(0.074,2)}
+            if key.isUppercase {add(0.074,2,shift:true)}
             let x=0.5+(Double(index)-Double(Self.rows[row].count-1)/2)*0.098
             add(x,row)
         }

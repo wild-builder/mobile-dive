@@ -15,6 +15,8 @@ struct Suggestion: Identifiable {
 struct KoreanInputGuide: View {
     private func advice(_ issue:SoriInputIssue) -> LocalizedStringKey {
         switch issue {
+        case .singleLine:return "Use one line of complete Korean syllables, up to 4,096 UTF-8 bytes. Remove line breaks, tabs and separate Korean letters."
+        case .waiting:return "This request stopped before typing. Wait for the screen to settle and check the field before asking again."
         case .keyboard:return "Focus the text field and wait for the full keyboard to appear before speaking again."
         case .layout:return "Use the standard Korean keyboard and English (US). Check that the globe switches between them."
         case .characters:return "Use complete Korean syllables and supported symbols. Emoji and separate Korean letters aren’t supported on this keyboard."

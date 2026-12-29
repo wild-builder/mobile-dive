@@ -8268,7 +8268,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "화면이나 앱이 바뀌었어요. 입력할 앱과 입력란을 다시 확인해 주세요."
+            "value": "입력 대상을 확인할 수 없어요. 앱과 입력란을 다시 확인해 주세요."
           }
         }
       }
@@ -8390,6 +8390,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "자판 전환을 확인하지 못했어요. 한국어 표준 자판과 영어(미국) 자판을 지구본 키로 전환할 수 있는지 확인해 주세요."
+          }
+        }
+      }
+    },
+    "Use one line of complete Korean syllables, up to 4,096 UTF-8 bytes. Remove line breaks, tabs and separate Korean letters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "줄바꿈이나 탭, 낱자 없이 완성된 한글을 한 줄로 요청해 주세요. 최대 4,096바이트(UTF-8)까지 지원해요."
+          }
+        }
+      }
+    },
+    "This request stopped before typing. Wait for the screen to settle and check the field before asking again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자를 입력하기 전에 요청이 멈췄어요. 화면이 안정되면 입력란을 확인하고 다시 요청해 주세요."
           }
         }
       }

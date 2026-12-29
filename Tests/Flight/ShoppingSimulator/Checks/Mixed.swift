@@ -3,26 +3,54 @@ import XCTest
 
 /// Exercise the actual planner and layer transitions with the iOS keyboard.
 @MainActor final class Mixed: XCTestCase {
-    private func enter(_ words: String, flags: [String] = []) async throws {
+    private enum Start { case letters, digits, symbols }
+
+    private func enter(_ words: String, flags: [String] = [], start: Start = .letters) async throws {
         let app = XCUIApplication()
         app.launchArguments = flags
-        app.launch()
         let field = app.textFields["query"]
-        XCTAssertTrue(field.waitForExistence(timeout: 7))
-        try await Task.sleep(for: .milliseconds(1450))
         func current(_ digits: Bool) -> KoreanGrid? {
             try? self.capturedKeyboard(allowDigits: digits)
         }
-        let first = try XCTUnwrap(current(false))
+        // A fresh simulator may cover the keyboard with QuickPath education.
+        // Relaunch only before any simulated key or input request.
+        var ready: KoreanGrid?
+        for attempt in 0...1 {
+            if attempt > 0 { app.terminate() }
+            app.launch()
+            XCTAssertTrue(field.waitForExistence(timeout: 7))
+            try await Task.sleep(for: .milliseconds(1450))
+            ready = current(false)
+            if ready != nil { break }
+        }
+        let first = try XCTUnwrap(ready)
         XCTAssertEqual(first.korean, !flags.contains("english"))
+        // Leave the empty field on an actual alternate layer before the request.
+        // A dedicated numeric keypad must never be used for this test.
+        if start != .letters {
+            let empty = field.value as? String
+            var keyboard = first
+            for row in (start == .symbols ? [3, 2] : [3]) {
+                let y = keyboard.top + Double(row) * keyboard.pitch
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.074, dy: y)).tap()
+                keyboard = try XCTUnwrap(current(true))
+                XCTAssertTrue(keyboard.digits)
+                XCTAssertEqual(keyboard.symbols, row == 2)
+            }
+            XCTAssertEqual(field.value as? String, empty)
+        }
         let keys = try XCTUnwrap(KoreanKeys(words, allowLatin: true))
         let runner = KoreanTyping(active: { true }, read: current) { point, expected in
             guard let grid = current(expected.digits),
                   grid.korean == expected.korean, grid.digits == expected.digits,
                   grid.symbols == expected.symbols, grid.uppercase == expected.uppercase,
-                  grid.qwerty == expected.qwerty, point != .zero else { return false }
+                  grid.qwerty == expected.qwerty, point != .zero else { return .changed }
+            guard point.x < 0.70 || point.y < grid.top + 2.5 * grid.pitch else {
+                XCTFail("Never tap Search or Return during text entry")
+                return .changed
+            }
             app.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
-            return true
+            return .sent
         }
         let result = try await runner.enter(keys)
         XCTAssertEqual(result, .sent)
@@ -48,4 +76,7 @@ import XCTest
     func testKoreanThenEnglish() async throws { try await enter("한글 Pro") }
     func testEnglishStart() async throws { try await enter("아이폰 18 Pro", flags: ["english"]) }
     func testEnglishInMiddle() async throws { try await enter("메모 App 검색", flags: ["web"]) }
+    func testKoreanDigitsStart() async throws { try await enter("사과", start: .digits) }
+    func testKoreanSymbolsStart() async throws { try await enter("연필", start: .symbols) }
+    func testEnglishDigitsStart() async throws { try await enter("우산", flags: ["english"], start: .digits) }
 }

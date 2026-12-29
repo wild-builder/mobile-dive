@@ -4,7 +4,7 @@ import CoreGraphics
 extension SessionChecks {
     // Synthetic key caps for deterministic checks of the real command handler.
     // ShoppingSimulator separately exercises UIKit's actual keyboard.
-    static func board(_ layer:String)->CGImage {
+    static func board(_ layer:String,letterKey:Bool=true)->CGImage {
         let ctx=CGContext(data:nil,width:400,height:870,bitsPerComponent:8,bytesPerRow:0,
                         space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0)!
         func fill(_ x:Int,_ y:Int,_ width:Int,_ height:Int,_ gray:CGFloat) {
@@ -35,6 +35,7 @@ extension SessionChecks {
                 fill(x,y,vertical ? 2:16,horizontal ? 2:16,1)
             }
         }
+        if numeric && letterKey {fill(30,778,18,12,1)}
         fill(42,832,18,18,1)
         return ctx.makeImage()!
     }
@@ -185,6 +186,106 @@ extension SessionChecks {
             precondition(!numeric && d.pasted==(app=="Other" ? []:[text]) && d.attempts==(app=="Other" ? 10:0))
         }
         print("PASS delayed keyboard, explicit retry, stale screen, exact destination, mixed preflight, symbol layers and same-packet guards")
+    }
+    static func zeroInputChecks(_ fixture:CGImage) async throws {
+        let ko=board("ko")
+        func search()->TestSession {
+            let s=TestSession()
+            s.frame=ko
+            s.driver!.foreground="Other"
+            return s
+        }
+        // The globe disappears briefly on a language change. A verified
+        // English start only needs EN → KO and KO → EN for this request.
+        let globe=CGPoint(x:0.105,y:0.955)
+        var english=KoreanGrid(korean:false,top:0.7,pitch:0.062,globe:globe)
+        english.qwerty=true
+        var flips=0,typedKeys=0,delayed=0
+        let typing=KoreanTyping(active:{true},read:{_ in
+            if flips != 1 {return english}
+            delayed+=1
+            return KoreanGrid(korean:true,top:0.7,pitch:0.062,globe:delayed<=3 ? nil:globe)
+        },tap:{ point,grid in
+            if point==globe {
+                precondition(grid.globe==globe && typedKeys==(flips==0 ? 0:2))
+                flips+=1
+            } else {
+                precondition(delayed>3 && grid.korean==(typedKeys<2))
+                typedKeys+=1
+            }
+            return .sent
+        })
+        let result=try await typing.enter(KoreanKeys("가a",allowLatin:true)!)
+        precondition(result == .sent && flips==2 && typedKeys==3)
+        // A late receipt is not the beginning of a tap. The keyboard image
+        // may be delivered before the receipt and then remain completely idle.
+        for fresh in [true,false] {
+            let s=search(),d=s.driver!
+            s.frame=fixture
+            d.began=s.now
+            d.onTap={_,_ in
+                if d.attempts==0 {
+                    s.now+=0.05
+                    s.lastFrameAt=fresh ? s.now : d.began!-0.01
+                    s.frame=ko
+                    s.now+=0.10
+                } else {s.lastFrameAt=1e9}
+            }
+            let clicked=try await s.deliver(.tap(0.5,0.25),id:s.ticket)
+            precondition(clicked && s.lastFrameAt<s.tapped)
+            d.began=nil
+            let typed=try await s.deliver(.text("가"),id:s.ticket)
+            precondition(typed==fresh && d.attempts==(fresh ? 3:1) && d.pasted.isEmpty)
+        }
+        for mode in ["once","before","missing","changed","shift","partial","ambiguous"] {
+            let s=search(),d=s.driver!
+            let text=mode=="shift" ? "까":"가"
+            if mode=="once" {d.missing=[2]}
+            if mode=="before" {d.missing=[1]}
+            if mode=="missing" {d.missing=[2,3]}
+            if mode=="changed" {d.result = .changed}
+            if mode=="ambiguous" {d.result = .uncertain}
+            if mode=="shift" || mode=="partial" {d.missing=[3,4]}
+            let first=try await s.deliver(.text(text),id:s.ticket)
+            let complete=mode=="once" || mode=="before"
+            let mayHaveTyped=complete || mode=="partial" || mode=="ambiguous"
+            precondition(first==complete && (s.lastKoreanLine != nil)==mayHaveTyped,mode)
+            if complete {precondition(d.reads==4 && d.attempts==2)}
+            if mode=="missing" {precondition(d.attempts==0 && SoriInputIssue.last == .waiting)}
+            let count=d.attempts
+            d.missing=[]
+            d.result = .sent
+            let next=try await s.deliver(.text(text),id:s.ticket)
+            precondition(next == !mayHaveTyped && d.pasted.isEmpty,mode)
+            precondition(d.attempts-count==(mayHaveTyped ? 0:mode=="shift" ? 3:2),mode)
+        }
+        for layer in ["digits","symbols","keypad","stuck"] {
+            let s=search(),d=s.driver!
+            let pad=layer=="keypad",stuck=layer=="stuck"
+            s.frame=board(layer=="symbols" ? "symbols":"digits",letterKey:!pad)
+            d.onTap={x,y in
+                if d.attempts==0 {
+                    precondition(x<0.1 && y>0.85 && y<0.92)
+                    if !stuck {s.frame=ko}
+                }
+            }
+            let typed=try await s.deliver(.text("가"),id:s.ticket)
+            precondition(typed == (!pad && !stuck) && d.pasted.isEmpty)
+            precondition(d.attempts==(pad ? 0:stuck ? 1:3))
+            if pad || stuck {precondition(s.lastKoreanLine==nil)}
+        }
+        for (words,stale,issue) in [("한글\n",false,SoriInputIssue.singleLine),("한글",true,.waiting),("한글ㄱ",false,.singleLine)] {
+            let s=search()
+            s.perform={try await s.deliver($0,id:s.ticket)}
+            s.present()
+            if stale {s.sentAt=s.now-3}
+            SoriInputIssue.last=nil
+            let command:[String:Any]=["op":"ready","command_id":"blocked","command":["type":"computer.text","text":words]]
+            try await s.message(["type":"computer.commands","updates":[command]])
+            precondition(s.receipts["blocked"]?["status"] as? String=="failed")
+            precondition(SoriInputIssue.last==issue && s.driver!.attempts==0 && s.driver!.pasted.isEmpty)
+        }
+        print("PASS no-input recovery, first-key uncertainty, delayed focus receipt, missing identity, number/symbol start and preflight guidance")
     }
     static func chatChecks(_ fixture:CGImage) async throws {
         let prompt=String(repeating:"이 대화의 API v2.0 & Swift/C++ (#1) 변경을 QA@team 기준으로 정리해 줘! [비중 25%] ",count:6)
