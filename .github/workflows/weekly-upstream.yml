@@ -131,3 +131,44 @@ jobs:
           trusted=$(gh api "$file?ref=$GITHUB_SHA" --jq .sha)
           [[ $trusted =~ ^[a-f0-9]{40}$ && $(gh api "$file?ref=$HEAD_SHA" --jq .sha) == "$trusted" ]]
           gh workflow run required-tests.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+  scan-open-prs:
+    if: github.repository == 'wild-builder/mobile-dive' && github.ref == 'refs/heads/wild'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      candidates: ${{ steps.scan.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise the filter and notification guardrails offline
+        run: |
+          python3 -B Tests/WildBuilder/open_prs_test.py
+          python3 -B Tests/WildBuilder/open_alerts_test.py
+      - name: Compare unmerged upstream changes with wild
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B Tools/WildBuilder/open_prs.py scan
+
+  notify-open-prs:
+    needs: scan-open-prs
+    if: needs.scan-open-prs.outputs.candidates != '' && needs.scan-open-prs.outputs.candidates != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck open heads and mention the owner once for new candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ needs.scan-open-prs.outputs.candidates }}
+        run: python3 -B Tools/WildBuilder/open_prs.py publish

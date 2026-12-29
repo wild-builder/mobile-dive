@@ -74,11 +74,20 @@ gh pr create --repo wild-builder/mobile-dive --base wild --head "$(git branch --
 
 매주 월요일 오전 9시 7분(한국 시간)에 [Mobile Dive upstream](https://github.com/wild-builder/mobile-dive/actions/workflows/weekly-upstream.yml)이 GitHub 호스팅 Ubuntu에서 실행됩니다. [워크플로](../../.github/workflows/weekly-upstream.yml)는 기본 브랜치 `wild`에서만 동작합니다. 릴리즈 전에는 Actions에서 **Run workflow**를 선택해 `wild`로 한 번 더 실행할 수 있습니다.
 
-1. 읽기 전용 작업에서 임시 저장소의 동기화 시험을 실행하고, 원본과 사본의 이력 및 `wild` 병합 가능 여부를 검사합니다. 최신 상태면 여기서 종료합니다.
+1. 읽기 전용 작업에서 임시 저장소의 동기화 시험을 실행하고, 원본과 사본의 이력 및 `wild` 병합 가능 여부를 검사합니다. 최신 상태면 동기화 절차만 종료합니다.
 2. 반영할 변경이 있으면 새 작업에서 양쪽 커밋을 재확인하고 `main`만 원본으로 전진시킵니다. 충돌, 이력 분기, 검토 중 커밋 변경, 원본의 워크플로 변경은 자동 처리를 중단합니다. 로그를 확인하고 아래 수동 절차로 검토합니다.
 3. `wild`에 반영이 필요하면 `sync/upstream-날짜-커밋`에 두 이력을 보존한 병합 커밋을 올리고 이 포크의 `wild`로 PR을 엽니다. 기존 PR이 있으면 재사용하며 닫힌 PR도 다시 열지 않습니다. PR 생성만 실패하면 브랜치는 남습니다. 권한을 확인하고 같은 원본 커밋으로 재실행하면 재시도합니다.
 
 쓰기 작업은 `contents: write`와 `pull-requests: write`를 사용합니다. PR 생성에는 기본 `GITHUB_TOKEN`을 사용하고, 저장소 전용 `WB_PR_TOKEN` 시크릿을 설정한 경우에만 PR 명령에 그 토큰을 사용합니다. 한국어 보고서를 게시한 다음 별도 작업이 `actions: write`로 검증한 동기화 브랜치에서 필수 검사를 요청합니다. 봇이 생성한 PR도 같은 검사와 병합 정책을 따릅니다.
+
+### 원본에 아직 병합되지 않은 새 PR
+
+주간 점검의 `scan-open-prs` 작업은 원본 `main`에 변경이 없어도 실행됩니다. 이미 검토한 원본 68번까지는 제외하고 69번부터 `main`을 대상으로 열린 PR을 조회합니다. 초안은 검토 준비가 된 뒤에 확인합니다.
+
+- 변경 파일의 Git 해시를 `wild`와 비교하고, iPhone 앱의 변경 줄과 제목에서 한글 입력, 터치·화면 갱신, 연결 복구, 페어링, 음성, 승인·개인정보 보호 등과 관련된 단서를 찾습니다. 원본 PR의 코드를 내려받아 실행하거나 병합하지 않습니다.
+- 분류는 [규칙 기반](open_prs.py)입니다. 문서·테스트만 바뀌거나 iPad·디버그 전용인 변경, 키체인 초기화 위험이 있는 변경 등은 추천에서 제외합니다. GitHub가 변경 줄을 생략한 파일과 규칙에서 놓친 개선은 선별되지 않을 수 있습니다. 검토한 PR별 결과는 Actions 실행 요약에 남습니다.
+- 후보가 있을 때만 `notify-open-prs`가 원본 PR의 상태와 커밋을 다시 확인합니다. [이 포크의 알림용 PR](https://github.com/wild-builder/mobile-dive/pull/10)에 링크와 한국어 점검 항목을 한 댓글로 묶고 `@boom109`를 멘션합니다. GitHub Mobile의 직접 멘션 알림과 iOS 알림을 허용해야 합니다.
+- 이 댓글의 봇 기록으로 중복을 막습니다. 같은 PR은 이후 커밋이 추가돼도 다시 알리지 않습니다. 알림 전 코드가 바뀌면 다음 점검에서 다시 검토합니다. 새 후보가 없으면 댓글을 쓰지 않습니다. 알림용 PR의 댓글은 삭제하거나 잠그지 마세요.
 
 ### 한글 입력 검토와 알림
 
@@ -149,6 +158,8 @@ bash Tests/WildBuilder/weekly_test.sh
 python3 -B Tests/WildBuilder/impact_test.py
 python3 -B Tests/WildBuilder/notify_test.py
 python3 -B Tests/WildBuilder/auto_merge_test.py
+python3 -B Tests/WildBuilder/open_prs_test.py
+python3 -B Tests/WildBuilder/open_alerts_test.py
 bash Tests/WildBuilder/input_check.sh "$(git rev-parse HEAD)"
 bash Tests/WildBuilder/release_test.sh
 FLIGHT_FETCH_LOCKED=1 python3 Tools/WildBuilder/prepare.py

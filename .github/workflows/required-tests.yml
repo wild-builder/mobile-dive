@@ -61,6 +61,7 @@ jobs:
             case "$path" in
               .github/*|AGENTS.md|README.md|Docs/*|Website/*|Tools/WildBuilder/*.md) ;;
               Tools/WildBuilder/auto_merge.py|Tools/WildBuilder/weekly.sh|Tools/WildBuilder/impact.py) ;;
+              Tools/WildBuilder/open_prs.py|Tests/WildBuilder/open_prs_test.py|Tests/WildBuilder/open_alerts_test.py) ;;
               Tests/WildBuilder/auto_merge_test.py) ;;
               *) host=macos-26; break ;;
             esac
@@ -75,6 +76,8 @@ jobs:
           python3 -B Tests/WildBuilder/impact_test.py
           python3 -B Tests/WildBuilder/notify_test.py
           python3 -B Tests/WildBuilder/auto_merge_test.py
+          python3 -B Tests/WildBuilder/open_prs_test.py
+          python3 -B Tests/WildBuilder/open_alerts_test.py
       - name: Project preparation and simulated signing checks
         run: |
           python3 -B Tests/WildBuilder/prepare_test.py
