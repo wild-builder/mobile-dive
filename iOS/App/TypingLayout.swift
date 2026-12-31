@@ -15,6 +15,13 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
     static var pasteAllowed: Bool {
         current.id == korean.id && UserDefaults.standard.bool(forKey: pastePreference)
     }
+    // Keep a saved US layout for hardware typing. A Korean literal cannot
+    // be encoded by any of these maps, so Skydive uses the verified screen
+    // keyboard for that request alone. This does not confer paste permission.
+    var handlesHangul: Bool {
+        id == Self.korean.id || id == Self.defaultID ||
+            id == "en-t-k0-osx-extended" || id == "en-t-k0-osx-extended-var"
+    }
     static let screen = Self(id: "screen", name: "On-screen keyboard", keys: [:])
     static let layouts: [Self] = {
         guard let file = Bundle.main.url(forResource: "KeyboardLayouts", withExtension: "json"),

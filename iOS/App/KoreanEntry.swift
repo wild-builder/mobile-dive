@@ -16,7 +16,7 @@ struct KoreanLine: Sendable {
 
     static func candidate(_ gesture: Gesture) -> Bool {
         guard case .text(let raw) = gesture, raw.unicodeScalars.contains(where: hangul) else { return false }
-        return TypingLayout.current.id == TypingLayout.korean.id
+        return TypingLayout.current.handlesHangul
     }
 
     // Keep the literal command together before the 120-byte physical key split.

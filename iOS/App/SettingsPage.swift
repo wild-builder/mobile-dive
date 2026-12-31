@@ -275,9 +275,13 @@ struct KeyboardPage: View {
                 } header: {
                     Text("Skydive")
                 } footer: {
-                    Text("Use the full-width Korean Standard keyboard in portrait. Skydive combines Hangul and switches between Korean and English automatically.")
+                    if selected != TypingLayout.korean.id && TypingLayout.selected(selected).handlesHangul {
+                        Text("With a US layout, Skydive types Korean on the full-width Korean Standard screen keyboard without pasting. Other text keeps your selected layout.")
+                    } else {
+                        Text("Use the full-width Korean Standard keyboard in portrait. Skydive combines Hangul and switches between Korean and English automatically.")
+                    }
                 }
-                if selected == TypingLayout.korean.id && query.isEmpty {
+                if TypingLayout.selected(selected).handlesHangul && query.isEmpty {
                     if let issue = SoriInputIssue.last {
                         Section("Last typing issue") {
                             Label(issue.guidance, systemImage: "exclamationmark.circle")
@@ -285,6 +289,8 @@ struct KeyboardPage: View {
                                 .listRowBackground(FlightPalette.surface)
                         }
                     }
+                }
+                if selected == TypingLayout.korean.id && query.isEmpty {
                     Section {
                         Toggle("Allow pasting for Korean text", isOn: $allowsPaste)
                             .tint(FlightPalette.accent)

@@ -8229,6 +8229,17 @@
         }
       }
     },
+    "With a US layout, Skydive types Korean on the full-width Korean Standard screen keyboard without pasting. Other text keeps your selected layout.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "US 자판을 선택해도 한글이 포함된 문장은 붙여넣지 않고 화면 자판으로 입력해요. 아이폰을 세로로 들고 한국어 표준 자판을 전체 너비로 사용하세요. 다른 글은 선택한 자판으로 입력해요."
+          }
+        }
+      }
+    },
     "Use the full-width Korean Standard keyboard in portrait. Skydive combines Hangul and switches between Korean and English automatically.": {
       "extractionState": "manual",
       "localizations": {
