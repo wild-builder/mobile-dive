@@ -40,11 +40,14 @@ import XCTest
             XCTAssertEqual(field.value as? String, empty)
         }
         let keys = try XCTUnwrap(KoreanKeys(words, allowLatin: true))
-        let runner = KoreanTyping(active: { true }, read: current) { point, expected in
+        let runner = KoreanTyping(active: { true }, read: current) { point, expected, kind in
             guard let grid = current(expected.digits),
                   grid.korean == expected.korean, grid.digits == expected.digits,
                   grid.symbols == expected.symbols, grid.uppercase == expected.uppercase,
                   grid.qwerty == expected.qwerty, point != .zero else { return .changed }
+            if !grid.korean || grid.uppercase || grid.digits || point == grid.globe {
+                XCTAssertEqual(kind,.boundary)
+            }
             guard point.x < 0.70 || point.y < grid.top + 2.5 * grid.pitch else {
                 XCTFail("Never tap Search or Return during text entry")
                 return .changed

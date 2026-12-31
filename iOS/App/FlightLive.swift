@@ -1018,6 +1018,9 @@ import AVFAudio
         // Keep the focus delay measured from the receipt, but admit a frame
         // captured after the tap began and before its receipt arrived.
         var after=tapBegan
+        var pace=KoreanPace()
+        // Never reuse detection across captures, layouts or input requests.
+        var cached:(frame:CGImage,digits:Bool,grid:KoreanGrid?)?
         func current()->Bool {
             TypingLayout.current.id == layoutID && ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
                 self.driver===driver && self.capture===capture && now<stopAt
@@ -1025,9 +1028,13 @@ import AVFAudio
         func read(_ digits:Bool)->KoreanGrid? {
             // A freshly focused field or a previous key can replace the keyboard.
             guard current(),capture.lastFrameAt>after,let frame=capture.latestFrame else {return nil}
-            return KoreanGrid.detect(frame,allowDigits:digits)
+            if let cached,cached.frame === frame,cached.digits==digits {return cached.grid}
+            let detected=KoreanGrid.detect(frame,allowDigits:digits)
+            cached=(frame,digits,detected)
+            return detected
         }
-        func tap(_ point:CGPoint,_ grid:KoreanGrid) async throws ->KoreanTyping.Tap {
+        func tap(_ point:CGPoint,_ grid:KoreanGrid,_ key:KoreanPace.Key) async throws ->KoreanTyping.Tap {
+            let readyAt=now
             guard current(),try await koreanFront(driver,id:id,view:view,frontPID:frontPID,layoutID:layoutID),current() else {return .changed}
             // Revalidate after the async foreground lookup, including Shift,
             // language and both symbol layers. A stale coordinate is unsafe.
@@ -1047,7 +1054,8 @@ import AVFAudio
             // Long entries are active work. The normal cancellation, app
             // change and lack-of-media protections still apply on every tap.
             askedAt=now
-            try await Task.sleep(for:.milliseconds(85))
+            let delay=pace.delayMS(key,ready:readyAt,dispatched:after,acknowledged:now)
+            try await Task.sleep(for:.milliseconds(delay))
             return .sent
         }
         switch try await KoreanTyping(active:current,read:read,tap:tap).enter(keys) {

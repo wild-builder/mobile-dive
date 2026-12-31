@@ -32,15 +32,22 @@ import UIKit
         XCTAssertTrue((field.value as? String ?? "").isEmpty)
         XCTAssertEqual(app.staticTexts["counts"].label,zero)
         XCTAssertEqual(app.buttons["send"].exists,chat)
-        var n=0
-        let keyboard = KoreanTyping(active:{ app.state == .runningForeground },read:capture) { point, expected in
+        var n=0, pace=KoreanPace(), boundaries=0
+        let keyboard = KoreanTyping(active:{ app.state == .runningForeground },read:capture) { point, expected, kind in
+            let start=ProcessInfo.processInfo.systemUptime
             guard let visible=capture(false), visible.korean, !visible.digits, visible.uppercase == expected.uppercase,
                   ready.aligned(with:visible), visible.aligned(with:expected),point.y>=visible.top-0.012,
                   point.y<1,point.x>0,point.x<1 else {return .changed}
             let row=(point.y-visible.top)/visible.pitch
             guard row<=3.2,(row<1.5 || (row<2.5 && point.x<0.85) || point.x==0.5) else {return .changed}
             guard app.state == .runningForeground else {return .changed}
+            let dispatched=ProcessInfo.processInfo.systemUptime
             autoreleasepool { app.coordinate(withNormalizedOffset:CGVector(dx:point.x,dy:point.y)).tap() }
+            // XCTest is slower than native touches. Exercise the real feedback
+            // path here, not a synthetic fast acknowledgement.
+            let delay=pace.delayMS(kind,ready:start,dispatched:dispatched,acknowledged:ProcessInfo.processInfo.systemUptime)
+            if kind == .boundary { boundaries+=1; XCTAssertEqual(delay,85) }
+            try await Task.sleep(for:.milliseconds(delay))
             n+=1
             return .sent
         }
@@ -51,6 +58,7 @@ import UIKit
         print("DRAFT mode=\(chat ? "chat" : "note") result=\(result) count=\(value.count) taps=\(n) exact=\(value==words) \(stats)")
         XCTAssertEqual(result,.sent)
         XCTAssertEqual(n,expected)
+        XCTAssertGreaterThan(boundaries,0)
         XCTAssertEqual(value,words)
         XCTAssertEqual(stats,zero)
     }

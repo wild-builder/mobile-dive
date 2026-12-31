@@ -131,6 +131,7 @@ struct KoreanGrid: Sendable {
         var shift=false
         var shifted=false
         var insertsText:Bool { !changesLayer && !shift }
+        var plainHangul:Bool { insertsText && !shifted && !digits && !symbols && latin == nil }
         // Dispatch through the separately verified English keyboard, never
         // through a Hangul position (the same letter may stand for a jamo).
         var latin:Character?=nil
