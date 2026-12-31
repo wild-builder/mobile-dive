@@ -32,8 +32,17 @@ struct TypingLayout {
         let eighty = String(repeating: "값", count: 20)
         let long = String(repeating: "한글", count: 100)
         let mixed = "지난 기획안에서 API v2.0의 A/B, C++ & Swift #1, 15% 할인 조건을 표로 정리해 줘!"
-        for (query, count) in [(characters, 64), (eighty, 80), ("아이폰 18", 10), (long, 600)] {
-            precondition(KoreanLine(query)!.keys!.keys.count == count)
+        // 32 characters / 80 strokes are opt-in routing thresholds in 79.
+        // The default and non-allowlisted apps still need a full keyboard plan.
+        for (query, count) in [(characters, 64), (characters + "가", 66),
+                               (eighty, 80), (eighty + "1", 81),
+                               (String(repeating: "값", count: 30), 120),
+                               ("아이폰 18", 10), (long, 600)] {
+            let line = KoreanLine(query)!
+            precondition(line.keys!.keys.count == count)
+            precondition(!line.canPaste(in: "com.apple.mobilenotes", allowed: false))
+            precondition(!line.canPaste(in: "com.coupang.Coupang", allowed: true))
+            precondition(!line.canPaste(in: "com.nhncorp.NaverSearch", allowed: true))
         }
         for query in ["USB 케이블", "아이폰 18 Pro", "메모 App 검색", "할인 12.5%", "책 2+1-3/4", "USB-C 2.0 허브", "가.,?!-/:;()&@#%*+=나", mixed] {
             let keys = KoreanLine(query)!.keys!
