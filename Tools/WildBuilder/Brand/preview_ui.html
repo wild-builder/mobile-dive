@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>소리다이브 · 오프라인 미리보기</title>
+<style>
+:root {
+  color-scheme:light;
+  --bg:#f4f8f9; --surface:#fff; --text:#102931; --muted:#465f69; --accent:#006b6e;
+  --line:#d1e1e5; --ring:#369d9a36; --mist:#96ede45e; --active:#d6f4f0; --quiet:#e4eeef;
+  --shadow:0 1px 5px #122f3720;
+}
+:root[data-mode="dark"] {
+  color-scheme:dark;
+  --bg:#08141a; --surface:#10262e; --text:#ecf6f5; --muted:#abc2c9; --accent:#72e2d3;
+  --line:#263d46; --ring:#3c999538; --mist:#09767655; --active:#113f40; --quiet:#081c22;
+  --shadow:0 2px 6px #0004;
+}
+* {box-sizing:border-box}
+body {margin:0; font:16px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  background:var(--bg); color:var(--text); word-break:keep-all; overflow-wrap:anywhere}
+button,select {font:inherit; color:inherit; background:none; border:none; cursor:pointer; -webkit-tap-highlight-color:transparent}
+button {display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; font-weight:570}
+button:focus-visible,select:focus-visible {outline:3px solid var(--accent); outline-offset:3px}
+button:active {transform:translateY(1px)}
+svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+header {width:min(1200px,92%); min-height:88px; margin:auto; display:flex; justify-content:space-between; align-items:center; gap:12px}
+.brand {display:flex; align-items:center; gap:11px; font-weight:730; font-size:22px; letter-spacing:-.05em}
+.brand img {width:42px; height:42px; border-radius:23%}
+.brand small {font-size:13px; font-weight:500; letter-spacing:0; color:var(--muted); border-left:1px solid var(--line); padding-left:14px; margin-left:3px}
+#themes {display:flex; padding:4px; gap:2px; background:var(--quiet); border:1px solid var(--line); border-radius:30px}
+#themes button {border-radius:25px; padding:0 16px; font-size:14px; color:var(--muted)}
+#themes button[aria-pressed=true] {background:var(--surface); color:var(--accent); box-shadow:var(--shadow)}
+main {width:min(1040px,94%); margin:auto; min-height:calc(100svh - 108px); padding:10px 0 34px;
+  display:grid; grid-template-columns:1.15fr 1fr; align-items:center; gap:clamp(24px,7vw,105px)}
+.stage {position:relative; display:grid; place-items:center; isolation:isolate; touch-action:pan-y pinch-zoom}
+.stage::before,.stage::after {content:""; z-index:-1; position:absolute; width:125%; aspect-ratio:1; border-radius:50%; pointer-events:none}
+.stage::before {background:radial-gradient(closest-side,var(--mist),transparent)}
+.stage::after {width:92%; border:1px solid var(--ring); box-shadow:0 0 0 36px var(--bg),0 0 0 37px var(--ring); opacity:.65}
+.phone {position:relative; width:clamp(250px,36.5svh,383px); max-width:91%; padding:8px; border:2px solid #5c6a6d;
+  background:linear-gradient(125deg,#2e393d,#11191c 20%,#04090b 72%,#37434a);
+  border-radius:15.6% / 7.45%; box-shadow:0 25px 50px -16px #00161e50,0 8px 20px -8px #00151e44,inset 0 0 0 1px #172127}
+.phone::before {content:""; position:absolute; width:29%; height:4.1%; left:35.5%; top:2.5%; background:black; border-radius:50px; z-index:1; pointer-events:none}
+.phone::after {content:""; position:absolute; width:3px; height:12%; right:-5px; top:30%; background:#465459; border-radius:0 2px 2px 0}
+figure {margin:0; border-radius:13.8% / 6.55%; overflow:hidden; cursor:zoom-in}
+figure img {display:block; width:100%; height:auto; user-select:none; -webkit-user-select:none}
+figcaption,.mobile-nav {display:none}
+.info {max-width:455px}
+.readout {display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:15px}
+.count {display:flex; align-items:center; gap:10px; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums}
+.count b {color:var(--accent); font-size:17px}
+.count i {display:block; height:1px; width:31px; background:var(--line)}
+.actions {display:flex; gap:7px}
+.actions button,dialog button {border:1px solid var(--line); width:44px; color:var(--text); border-radius:50%; background:var(--surface)}
+.actions button:first-child {margin-right:7px}
+h1 {font-size:clamp(31px,3.1vw,48px); line-height:1.25; font-weight:710; letter-spacing:-.055em; margin:0; white-space:pre-line}
+p {margin:0}
+#detail {font-size:16px; letter-spacing:-.015em; margin-top:14px; color:var(--muted); line-height:1.72}
+#states {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:30px}
+#states button {justify-content:flex-start; gap:14px; min-height:53px; padding:10px 15px; font-size:15px;
+  background:var(--surface); border:1px solid var(--line); border-radius:15px; text-align:left}
+#states button span {color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; font-weight:500}
+#states button[aria-pressed=true] {background:var(--active); border-color:var(--accent); color:var(--accent); font-weight:680}
+#states button[aria-pressed=true] span {color:var(--accent)}
+#states button[aria-pressed=true]::after {content:""; margin-left:auto; width:7px; height:7px; background:currentColor; border-radius:50%}
+.note {margin-top:22px; font-size:13px; color:var(--muted); line-height:1.65}
+.note b {font-weight:600; color:var(--accent)}
+.keyhint {margin-top:7px}
+kbd {font:inherit; padding:2px 5px; border:1px solid var(--line); border-radius:6px; background:var(--surface)}
+dialog {margin:auto; border:1px solid var(--line); border-radius:22px; width:min(650px,96vw); padding:0; color:var(--text); background:var(--bg); max-height:94svh; overscroll-behavior:contain}
+dialog::backdrop {background:#011116b8}
+dialog header {position:sticky; top:0; min-height:60px; background:var(--bg); width:auto; padding:0 14px 0 20px}
+dialog img {width:100%; display:block; height:auto}
+body:has(dialog[open]) {overflow:hidden}
+@media (hover:hover) {
+  .actions button:hover,#states button:hover,dialog button:hover {border-color:var(--accent); color:var(--accent)}
+}
+@media (max-height:760px) and (min-width:761px) {
+  header {min-height:70px}
+  main {min-height:calc(100svh - 70px); padding:8px 0 18px}
+  #states {margin-top:19px}
+  #states button {min-height:48px; padding-block:7px}
+  .note {margin-top:15px}
+}
+@media (max-width:760px) {
+  header {min-height:72px}
+  .brand {font-size:19px; gap:7px}
+  .brand img {width:33px; height:33px}
+  .brand small,.keyhint,#states {display:none}
+  #themes {padding:2px}
+  #themes button {padding:0 11px; font-size:13px; gap:5px}
+  #themes svg {width:15px}
+  main {grid-template-columns:1fr; width:min(91%,435px); align-content:start; gap:14px; padding-top:6px}
+  .stage::before {width:min(105%,95vw)}
+  .stage::after {width:75%; box-shadow:none}
+  .phone {width:clamp(202px,29svh,305px); padding:6px}
+  .readout {margin-bottom:14px; gap:6px}
+  .mobile-nav {display:block; max-width:42%; font-weight:630; font-size:15px; min-height:44px; color:var(--accent)}
+  .count {font-size:12px; gap:4px}
+  .count b {font-size:14px}
+  .count i {width:12px}
+  .actions,.actions button:first-child {gap:4px; margin:0}
+  h1 {font-size:24px; white-space:normal}
+  #detail {font-size:15px; margin-top:8px}
+  .note {margin-top:13px}
+}
+@media (max-width:370px) {
+  .count {display:none}
+  #themes button {padding:0 9px}
+  #themes svg {display:none}
+}
+</style>
+<noscript><style>
+#themes,.readout,#states,#description,.phone::before,.phone::after {display:none}
+main,.phone,.stage,figure[hidden],figcaption {display:block}
+.phone {margin:auto; width:min(94%,420px); background:none; border:none; box-shadow:none}
+figure {border-radius:0; margin:24px auto; cursor:auto}
+figcaption {text-align:center}
+</style></noscript>
+</head>
+<body>
+<header>
+  <div class="brand"><img alt="" src="$icon">SoriDive<small>소리다이브 미리보기</small></div>
+  <div id="themes" role="group" aria-label="화면 모드">
+    <button data-mode="light" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg>라이트</button>
+    <button data-mode="dark" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/></svg>다크</button>
+  </div>
+</header>
+<main>
+  <section aria-label="아이폰 시뮬레이터 화면" class="stage">
+    <div class="phone">$slides</div>
+  </section>
+  <section class="info" aria-label="화면 선택">
+    <div class="readout">
+      <div class="count" aria-hidden="true"><b id="current">$current</b><i></i>$total</div>
+      <select class="mobile-nav" aria-label="화면 선택"></select>
+      <div class="actions">
+        <button id="zoom" aria-label="크게 보기" title="크게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21 21M10 7v6M7 10h6"/></svg></button>
+        <button id="prev" aria-label="이전 화면" title="이전 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 7 12l7 7"/></svg></button>
+        <button id="next" aria-label="다음 화면" title="다음 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7"/></svg></button>
+      </div>
+    </div>
+    <div id="description" aria-live="polite" aria-atomic="true"><h1>$first</h1><p id="detail">$detail</p></div>
+    <nav id="states" aria-label="전체 화면">$controls</nav>
+    <div class="note">
+      <p><b>오프라인 미리보기</b> · 시뮬레이터의 예시 화면이에요.<br>실제 통화나 화면 공유, 기기 제어는 실행되지 않아요.</p>
+      <p class="keyhint"><kbd>←</kbd> <kbd>→</kbd> 화면 이동 &nbsp; <kbd>T</kbd> 모드 변경 &nbsp; <kbd>Esc</kbd> 확대 닫기</p>
+    </div>
+  </section>
+</main>
+<dialog aria-labelledby="zoom-title">
+  <header><strong id="zoom-title"></strong><button aria-label="닫기" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header>
+  <img alt="">
+</dialog>
+<script>
+'use strict';
+const get = (selector) => document.querySelector(selector);
+const all = (selector) => Array.from(document.querySelectorAll(selector));
+const buttons = all('#states button');
+const modes = all('#themes button');
+const figures = all('figure');
+const select = get('select');
+const dialog = get('dialog');
+const stage = get('.stage');
+let i = buttons.findIndex(b => b.getAttribute('aria-pressed') === 'true');
+let mode = 'light';
+function current() { return get('figure:not([hidden]) img'); }
+function magnify() {
+  const img = current();
+  get('#zoom-title').textContent = img.alt;
+  get('dialog img').src = img.src;
+  get('dialog img').alt = img.alt;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function show(next, appearance = mode) {
+  i = (next + buttons.length) % buttons.length;
+  mode = appearance;
+  const scene = buttons[i];
+  document.documentElement.dataset.mode = mode;
+  figures.forEach(f => f.hidden = f.dataset.key !== scene.dataset.key || f.dataset.mode !== mode);
+  buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+  modes.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  select.selectedIndex = i;
+  get('#current').textContent = String(i + 1).padStart(2, '0');
+  get('h1').textContent = scene.dataset.title;
+  get('#detail').textContent = scene.dataset.detail;
+  if (dialog.open) magnify();
+}
+buttons.forEach((button, index) => {
+  button.addEventListener('click', () => show(index));
+  select.add(new Option(button.lastChild.textContent, button.dataset.key));
+});
+modes.forEach(button => button.addEventListener('click', () => show(i, button.dataset.mode)));
+select.addEventListener('change', () => show(select.selectedIndex));
+get('#prev').addEventListener('click', () => show(i - 1));
+get('#next').addEventListener('click', () => show(i + 1));
+get('#zoom').addEventListener('click', magnify);
+get('dialog button').addEventListener('click', () => dialog.close());
+dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return;
+  if (e.key === 'ArrowLeft') show(i - 1);
+  else if (e.key === 'ArrowRight') show(i + 1);
+  else if (e.key.toLowerCase() === 't') show(i, mode === 'light' ? 'dark' : 'light');
+  else return;
+  e.preventDefault();
+  if (buttons.includes(e.target)) buttons[i].focus({preventScroll:true});
+});
+let start = null, suppressClick = false;
+stage.addEventListener('touchstart', e => {
+  start = e.touches.length === 1 ? e.touches[0] : null;
+  suppressClick = false;
+}, {passive:true});
+stage.addEventListener('touchend', e => {
+  if (!start) return;
+  const dx = e.changedTouches[0].clientX - start.clientX;
+  const dy = e.changedTouches[0].clientY - start.clientY;
+  if (Math.abs(dx) > Math.max(Math.abs(dy) * 1.3, 40)) {
+    suppressClick = true;
+    show(i + (dx < 0 ? 1 : -1));
+  }
+  start = null;
+}, {passive:true});
+stage.addEventListener('touchcancel', () => start = null);
+get('.phone').addEventListener('click', () => { if (!suppressClick) magnify(); });
+show(i);
+</script>
+</body>
+</html>
