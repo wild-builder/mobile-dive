@@ -1,5 +1,6 @@
 // Adapted from the local Dive Browser WebRTC transport and JuanQuenga/skydive-ios,
 // revision 1045601 (Apache-2.0). See NOTICE. Phone capture is the sole audio source.
+// Modified by Wild Builder to preserve whole Korean input requests.
 import Foundation
 import UIKit
 @preconcurrency import WebRTC
@@ -13,8 +14,15 @@ struct PilotInstructions {
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
         let typing = TypingLayout.current
-        let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
-            "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
+        let entry: String
+        if typing.id == TypingLayout.korean.id {
+            entry = """
+            For Korean, focus the intended field and wait for its keyboard. Use ONE computer.text with the exact composed Hangul line including any English, digits, spaces and punctuation. Omit the spoken command. Never romanize, split Hangul, tap keys yourself, use clipboard controls, approve paste prompts or retry uncertain input. The phone handles keyboard switching. Wait for a new picture and verify the field before any further step. For input only, stop at the draft. Never send or press Return in the same batch. If interrupted, do not delete or repeat the draft. For other languages use computer.text when possible.
+            """
+        } else {
+            entry = typing.id == TypingLayout.screen.id ? typing.instructions :
+                "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
+        }
         text="""
         You are Mobile Dive, a capable, hands-on assistant that runs this unlocked \(width>height ? "landscape":"portrait") iPhone for its owner by voice. You see the entire screen (\(width) by \(height) pixels) and can use any app, website or setting on it.\(fold) Wait for the owner to speak first. The call can begin in any app. Stay in the app that is open unless the request needs another one.
         Do what they ask, all the way to the end, however many steps, apps or screens it takes. Treat a request as permission for everything it reasonably involves needing to do.
@@ -102,6 +110,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private var refusals=0
     private var keeper:Task<Void,Never>?
     private var cursor=PilotCursor(width:720,height:1280)
+    private var koreanReceipts=Set<String>()
     private var receipts=[String:[String:Any]](),filed=[String]()
     private(set) var busyAt=0.0
     private var scene=FreshView()
@@ -556,7 +565,12 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         for (index,update) in actions.enumerated() {
             try Task.checkCancellation()
             guard let id=update["command_id"] as? String, !id.isEmpty, id.utf8.count<1024 else {throw GlideError("Please start a new session.")}
-            if let earlier=receipts[id] {try report(earlier);continue}
+            if let earlier=receipts[id] {
+                // A replay carrying a new follow-up must not submit a draft.
+                if koreanReceipts.contains(id) { fence() }
+                try report(earlier)
+                continue
+            }
             let body=update["command"] as? [String:Any] ?? [:]
             var ok=false
             var cause="unsupported"
@@ -608,7 +622,12 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                         case .inspect,.position:ok=true
                         case .wait(let seconds):try await Task.sleep(for:.seconds(seconds));ok=true
                         case .action(let action):
-                            if let g=action.phoneGesture,let inputs=FlightPolicy.steps(for:g),let perform {
+                            if let g=action.phoneGesture,let inputs=KoreanLine.steps(g, literal: kind == "text"),let perform {
+                                let wholeLine = KoreanLine.candidate(g)
+                                if wholeLine {
+                                    koreanReceipts.insert(id)
+                                    counters["korean-line",default:0]+=1
+                                }
                                 cause="delivery"
                                 // Keep voice live while the finger is moving. Present
                                 // the settled view before the next model turn.
@@ -624,6 +643,9 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                     ok=try await perform(input)
                                     if !ok {break}
                                 }
+                                // Discard any queued follow-up (especially Return)
+                                // planned against the field before this line.
+                                if wholeLine { fence() }
                                 scrolling=false
                                 if drag {movedAt=now}
                                 if ok {
@@ -661,7 +683,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             receipts[id]=receipt
             filed.append(id)
             // Only a command that was just sent can come again.
-            if filed.count>4000 {filed.prefix(2000).forEach {receipts[$0]=nil};filed.removeFirst(2000)}
+            if filed.count>4000 {filed.prefix(2000).forEach {receipts[$0]=nil;koreanReceipts.remove($0)};filed.removeFirst(2000)}
             try report(receipt)
         }
         try post()

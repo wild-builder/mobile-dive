@@ -24,8 +24,8 @@
     "en": ["Device access", "Pairing and sign-in details are kept in iPhone Keychain. A temporary local VPN reaches developer services on this phone and can interrupt another VPN. If needed, developer support files come from GitHub or jsDelivr and device identifiers go to Apple for authorization. The optional Airplane Mode shortcut can interrupt other connections."]
   },
   {
-    "ko": ["입력과 알림", "입력한 내용은 대상 앱에 남을 수 있습니다. 알림과 잠금 화면에 답변이 나타날 수 있으니 iPhone 설정에서 미리보기를 조정하세요."],
-    "en": ["Typing and notifications", "Drafts may remain in the target app. Adjust notification previews in iPhone Settings if you do not want replies on your Lock Screen."]
+    "ko": ["입력과 알림", "한글 입력은 기본적으로 화면 자판을 사용합니다. 키보드 설정에서 붙여넣기를 따로 허용하면 메모·카카오톡·ChatGPT에서 긴 문장이나 자판이 지원하지 않는 문자를 입력할 때 클립보드가 바뀌며 다른 Apple 기기와 동기화될 수 있습니다. 입력한 내용은 대상 앱에 남을 수 있습니다. 알림과 잠금 화면에 답변이 나타날 수 있으니 iPhone 설정에서 미리보기를 조정하세요."],
+    "en": ["Typing and notifications", "Korean input uses the on-screen keyboard by default. If you enable pasting in Keyboard settings, long lines or unsupported characters in Notes, KakaoTalk or ChatGPT may replace the clipboard and sync to your other Apple devices. Drafts may remain in the target app. Adjust notification previews in iPhone Settings if you do not want replies on your Lock Screen."]
   },
   {
     "ko": ["보관과 삭제", "기기에는 연결 기록과 오류 정보가 남습니다. 기록은 교체되거나 앱 데이터가 삭제될 때까지 남습니다. 빌드 73부터 기기 내 AI는 동작 종류, 글자 수, 시간과 오류를 진단용으로 기록하며, 인식한 문장과 입력한 글, 화면 내용은 기록하지 않습니다. 이 진단 파일은 백업에서 제외되며 모델을 삭제하면 함께 지워집니다. 업데이트 후 앱을 처음 열 때 이전 버전의 기기 내 AI 진단 파일을 삭제합니다. 공유 전 보고서를 확인하세요. Settings에서 로그아웃하고 Connection에서 페어링을 삭제하세요. 필요하면 iOS에서 VPN 및 개발자 신뢰를 따로 해제하고 앱을 삭제하세요."],

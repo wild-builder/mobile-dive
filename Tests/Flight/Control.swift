@@ -25,6 +25,7 @@ import Foundation
         precondition(requests.take() == nil)
         precondition(DiveControlIntent.supportedModes == .background)
         precondition(DiveControlIntent.allowedExecutionTargets == .main)
+        precondition(StartSkydive.allowedExecutionTargets == .main)
         _ = try await DiveControlIntent(.start).perform()
         _ = try await DiveControlIntent(.stop).perform()
         _ = try await DiveControlIntent(.stop).perform()

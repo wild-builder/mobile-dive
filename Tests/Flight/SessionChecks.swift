@@ -319,6 +319,7 @@ import zlib
         try await errors()
         try await questions(fixture)
         try await longRun(fixture)
+        try await koreanChecks()
         try await test.message(["type":"session.closed"])
         precondition(test.ended && test.fault==nil)
         print("Apple product fixture, taps, Return, swipe, failed actions, stale batch, deduplication, refusal, confirmation, follow-up and close passed")
@@ -527,18 +528,34 @@ final class Sink {
         return true
     }
 }
+typealias FlightDriver = TestDriver
 final class TestDriver {
+    typealias Delivery = Outcome
     enum Outcome {case changed,uncertain,sent}
     var reads=0,attempts=0,result=Outcome.sent,times=[Double]()
-    func issue(_ c:Gesture,app:String?,before:Double)async->Outcome {
-        attempts+=1;times.append(ProcessInfo.processInfo.systemUptime);return result
+    var top:Int32=42, bundleID:String?="com.apple.mobilenotes", lookedUp=0
+    var pasted=[String](), strokes=[Gesture]()
+    var afterTap:(()->Void)?
+    func issueTimed(_ c:Gesture,app:String?=nil,before:Double)async->(delivery:Outcome,started:TimeInterval?) {
+        attempts+=1;times.append(ProcessInfo.processInfo.systemUptime)
+        strokes.append(c)
+        if case .tap = c { afterTap?() }
+        return (result,nil)
+    }
+    func bundle(of pid:Int32)async->String?{lookedUp+=1;return bundleID}
+    func paste(_ line:KoreanLine,in bundle:String,before:TimeInterval)async->Delivery {
+        precondition(line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed))
+        pasted.append(line.text)
+        return result
     }
     var appName:String?
     func resolve(_ name:String)async->String?{name == appName ? "test.app" : nil}
-    func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:42) }
+    func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:top) }
 }
 // On the main actor like PhoneSession, whose code runs in here.
 @MainActor final class TestSession {
+    var brain=Brain.skydive, tapBegan=0.0, askedAt=0.0
+    var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
@@ -558,6 +575,7 @@ final class TestDriver {
     let ticket=UUID()
     var pid:Int32=42, revision:UInt64=1
     var scene=FreshView(),cursor=PilotCursor(width:720,height:1280)
+    var koreanReceipts=Set<String>()
     var receipts=[String:[String:Any]](),filed=[String](),busyAt=0.0
     var origin=0.0,fenceAt=0.0,sentAt=0.0
     private var skew = -ProcessInfo.processInfo.systemUptime

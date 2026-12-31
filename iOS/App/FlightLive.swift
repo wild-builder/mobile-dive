@@ -86,6 +86,8 @@ import AVFAudio
     /// A requested switch changes the app in front once, a moment later.
     private var arriving=0.0
     private var tapped=0.0
+    private var tapBegan=0.0
+    private var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     // SoriDive reads the existing states for its call status view.
     var controlsPaused: Bool { phase == .live && recovery.paused }
     var rejoiningCall: Bool { phase == .live && lineUp == .infinity }
@@ -291,6 +293,7 @@ import AVFAudio
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
         phase = .waking;status="Starting the local connection…";todo=[];airplane=nil;fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
+        tapBegan=0;lastKoreanLine=nil
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
         launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
@@ -985,8 +988,147 @@ import AVFAudio
         return false
     }
 
+    /// Only a missing identity can be read again. A different PID, a
+    /// different session or a hidden screen must stop the request immediately.
+    private func koreanFront(_ driver:FlightDriver,id:UUID,view:UInt64,frontPID:Int32) async throws ->Bool {
+        func unchanged()->Bool {
+            guard TypingLayout.current.id == TypingLayout.korean.id,ready(id),revision==view,pid==frontPID,self.driver===driver,
+                  let image=capture?.latestFrame else {return false}
+            return ScreenFrame.hasContrast(image)
+        }
+        for attempt in 0...1 {
+            try check(id)
+            guard unchanged() else {return false}
+            let front=await driver.current()
+            try check(id)
+            guard unchanged() else {return false}
+            if let front,let observed=front.pid,observed>0 {return front.valid && observed==frontPID}
+            guard attempt==0 else {break}
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        return false
+    }
+
+    /// The session owns the whole sequence. Model gestures cannot interleave.
+    /// Never send Return or fall back to a second method on an ambiguous tap.
+    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32) async throws ->FlightDriver.Delivery {
+        guard let driver,let capture,let service=session else {return .changed}
+        let stopAt=now+min(300,10+Double(keys.keys.count)*0.65)
+        // Idle screen capture does not repeat a stable keyboard frame.
+        // Keep the focus delay measured from the receipt, but admit a frame
+        // captured after the tap began and before its receipt arrived.
+        var after=tapBegan
+        func current()->Bool {
+            TypingLayout.current.id == TypingLayout.korean.id && ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
+                self.driver===driver && self.capture===capture && now<stopAt
+        }
+        func read(_ digits:Bool)->KoreanGrid? {
+            // A freshly focused field or a previous key can replace the keyboard.
+            guard current(),capture.lastFrameAt>after,let frame=capture.latestFrame else {return nil}
+            return KoreanGrid.detect(frame,allowDigits:digits)
+        }
+        func tap(_ point:CGPoint,_ grid:KoreanGrid) async throws ->KoreanTyping.Tap {
+            guard current(),try await koreanFront(driver,id:id,view:view,frontPID:frontPID),current() else {return .changed}
+            // Revalidate after the async foreground lookup, including Shift,
+            // language and both symbol layers. A stale coordinate is unsafe.
+            guard let visible=read(grid.digits),
+                  visible.digits==grid.digits,visible.symbols==grid.symbols,
+                  visible.korean==grid.korean,visible.uppercase==grid.uppercase,
+                  visible.qwerty==grid.qwerty,
+                  grid.aligned(with:visible),
+                  point != grid.globe || visible.globe != nil,
+                  point != grid.letters || visible.letters != nil else {return .changed}
+            let start=now
+            let result=await driver.issueTimed(.tap(point.x,point.y),before:min(stopAt,now+0.65))
+            if result.delivery == .changed {return .changed}
+            guard result.delivery == .sent,current() else {return .uncertain}
+            after=result.started ?? start
+            taps+=1
+            // Long entries are active work. The normal cancellation, app
+            // change and lack-of-media protections still apply on every tap.
+            askedAt=now
+            try await Task.sleep(for:.milliseconds(85))
+            return .sent
+        }
+        switch try await KoreanTyping(active:current,read:read,tap:tap).enter(keys) {
+        case .noKeyboard:
+            SoriInputIssue.last = .noKeyboard
+            return .changed
+        case .wrongLayout:
+            SoriInputIssue.last = .wrongLayout
+            return .changed
+        case .unissued:
+            SoriInputIssue.last = .destination
+            return .changed
+        case .interrupted:
+            SoriInputIssue.last = .interrupted
+            return .uncertain
+        case .sent:return .sent
+        }
+    }
+
+
+    /// Enter an entire Korean request under the same foreground lease. The
+    /// generic hardware path never sees its pieces, even after an interruption.
+    private func deliverKorean(_ raw:String,id:UUID) async throws -> Bool {
+        func stop(_ reason:SoriInputIssue)->Bool {
+            if ticket==id { SoriInputIssue.last=reason }
+            return refuse("Korean input stopped")
+        }
+        guard let line=KoreanLine(raw) else {
+            return stop(raw.contains(where: { $0.isNewline }) ? .singleLine : .characters)
+        }
+        guard ready(id),!pending,pid>0,let driver,let capture,let service=session,service.alive,
+              let image=capture.latestFrame,ScreenFrame.hasContrast(image) else {return stop(.destination)}
+        let view=revision, frontPID=pid, started=now, digest=line.text.hashValue
+        if let last=lastKoreanLine,last.ticket==id,last.pid==frontPID,last.digest==digest,
+           now-last.at<20 {return stop(.duplicate)}
+        pending=true
+        defer { if ticket==id {pending=false} }
+        let delay=tapped+0.2-now
+        if delay>0 {try await Task.sleep(for:.seconds(delay))}
+        let bundle = line.pasteCandidate && TypingLayout.pasteAllowed ? await driver.bundle(of:frontPID) : nil
+        let paste=line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed)
+        if !paste && line.keys == nil {
+            return stop(line.text.count>KoreanLine.keyboardLimit ? .length : .characters)
+        }
+        guard now-started<4,try await koreanFront(driver,id:id,view:view,frontPID:frontPID),
+              now-started<4,session===service,service.alive,self.capture===capture else {return stop(.destination)}
+        SoriInputIssue.last=nil
+        var dispatched=false
+        defer {
+            if dispatched,ticket==id {
+                lastKoreanLine=(id,frontPID,digest,now)
+            }
+        }
+        let outcome:FlightDriver.Delivery
+        if paste,let bundle {
+            // A captured keyboard is required even for opted-in pastes. A
+            // transport receipt alone cannot confirm iOS accepted the paste.
+            guard capture.lastFrameAt>tapBegan,let frame=capture.latestFrame,
+                  KoreanGrid.detect(frame,allowDigits:true) != nil else {return stop(.noKeyboard)}
+            dispatched=true
+            outcome=await driver.paste(line,in:bundle,before:min(started+4,now+0.65))
+        } else if let keys=line.keys {
+            dispatched=true
+            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID)
+        } else {return stop(.characters)}
+        dispatched = outcome != .changed
+        try check(id)
+        guard session===service,service.alive,self.driver===driver,ready(id),
+              revision==view,pid==frontPID else {return stop(.destination)}
+        guard outcome == .sent else {
+            return stop(SoriInputIssue.last ?? (dispatched ? .interrupted : .destination))
+        }
+        events+=1
+        return true
+    }
+
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id else {return false}
+        if brain == .skydive,case .text(let raw)=command,KoreanLine.candidate(command) {
+            return try await deliverKorean(raw,id:id)
+        }
         // An app too busy to say it is in front holds up the taps. Leaving it is
         // safe wherever the phone is, and often the only way on.
         func open()->Bool {command.navigation ? mediaReady(id):ready(id)}
@@ -1016,12 +1158,13 @@ import AVFAudio
         let deadline=origin+(command.navigation ? 4.5:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
-        let sent=await driver.issue(command,app:requested,before:deadline)
+        let result=await driver.issueTimed(command,app:requested,before:deadline)
+        let sent=result.delivery
         try check(id)
         guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
         switch command {
-        case .tap:tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
+        case .tap:tapBegan=result.started ?? origin;tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
         case .hold:tapped=now;taps+=1
         default:break
         }

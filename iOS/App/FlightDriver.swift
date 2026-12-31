@@ -187,6 +187,17 @@ final class FlightDriver:@unchecked Sendable {
             return id
         }
     }
+    /// Resolve the observed process locally, without guessing from the last
+    /// launch or matching a possibly shared display name.
+    func bundle(of pid:Int32)async->String? {
+        await run(on:labels) { [self] in
+            guard !stopped,pid>0,let device=link.device,
+                  let raw=flight_front_bundle(names.list,device,pid) else {return nil}
+            defer {rr_string_free(raw)}
+            guard !stopped,let id=String(validatingCString:raw),!id.isEmpty else {return nil}
+            return id
+        }
+    }
     /// The app a process belongs to, for the report of the AI on this phone.
     func name(of pid:Int32)async->String? {
         await run(on:report) {[self] in
@@ -196,6 +207,14 @@ final class FlightDriver:@unchecked Sendable {
         }
     }
     enum Delivery {case sent, changed, uncertain}
+    /// One pasteboard write and Command-V. Never retry an ambiguous result.
+    func paste(_ line:KoreanLine,in bundle:String,before:TimeInterval)async->Delivery {
+        await serial { [self] in
+            guard line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed),
+                  !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
+            return TapReceipt.consume(rr_device_paste(d,line.text)){rr_string_free($0)} == .accepted ? .sent:.uncertain
+        }
+    }
     // The only gesture allowed from inside Flight, before the live command
     // channel is armed. The caller has just verified sharing and owner focus.
     /// `stranger` is a stale answer iOS gave while this app was active.
@@ -219,18 +238,25 @@ final class FlightDriver:@unchecked Sendable {
     /// Sends one gesture at once. The session follows the foreground app beside
     /// this and refuses commands meant for a previous one. Never sent twice.
     func issue(_ input:Gesture,app:String?=nil,before:TimeInterval)async ->Delivery {
+        await issueTimed(input,app:app,before:before).delivery
+    }
+    /// The keyboard can finish appearing while the touch receipt is in flight.
+    /// Record the actual dispatch inside the serial queue, after its guards.
+    func issueTimed(_ input:Gesture,app:String?=nil,before:TimeInterval)async ->(delivery:Delivery,started:TimeInterval?) {
         let layout = TypingLayout.current
-        guard FlightPolicy.supports(input, layout: layout) else {return .changed}
+        guard FlightPolicy.supports(input, layout: layout) else {return (.changed,nil)}
         return await serial { [self] in
-            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
+            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return (.changed,nil)}
             let p:UnsafeMutablePointer<CChar>?
+            var began:TimeInterval?
             switch input.staying {
             case .open:
-                guard let app else {return .changed}
+                guard let app else {return (.changed,nil)}
                 p=rr_device_activate(d,app)
             case let .page(address):p=flight_open_page(d,address)
             case let .tap(x,y):
                 let at=spot(CGPoint(x:x,y:y))
+                began=ProcessInfo.processInfo.systemUptime
                 p=rr_device_tap(d,at.x,at.y)
             case let .hold(x,y,t):
                 let at=spot(CGPoint(x:x,y:y))
@@ -239,7 +265,7 @@ final class FlightDriver:@unchecked Sendable {
                 let from=spot(CGPoint(x:x,y:y)),to=spot(CGPoint(x:a,y:b))
                 p=rr_device_swipe(d,from.x,from.y,to.x,to.y,UInt32(t*1000))
             case let .text(text):
-                guard let strokes = layout.strokes(for: text) else { return .changed }
+                guard let strokes = layout.strokes(for: text) else { return (.changed,nil) }
                 p = strokes.withUnsafeBufferPointer { rr_device_type_layout(d, $0.baseAddress, $0.count) }
             case .enter:p=rr_device_type(d,"\n")
             case .erase:p=rr_device_type(d,"\u{8}")
@@ -247,7 +273,7 @@ final class FlightDriver:@unchecked Sendable {
             case .spotlight:p=rr_device_button(d,"spotlight")
             case .switcher:p=rr_device_button(d,"appswitcher")
             }
-            return TapReceipt.consume(p){rr_string_free($0)} == .accepted ? .sent : .uncertain
+            return (TapReceipt.consume(p){rr_string_free($0)} == .accepted ? .sent : .uncertain,began)
         }
     }
 }

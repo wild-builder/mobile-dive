@@ -1,3 +1,4 @@
+// Modified by Wild Builder to keep Korean screen typing separate from hardware layouts.
 import Foundation
 
 /// iOS interprets physical key positions using the active hardware layout.
@@ -9,6 +10,11 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
 
     static let preference = "flight.keyboardLayout"
     static let defaultID = "en-t-k0-osx"
+    // This permission has no legacy fallback. Choosing the keyboard alone never grants it.
+    static let pastePreference = "sori.keyboard.korean.allowPaste.v1"
+    static var pasteAllowed: Bool {
+        current.id == korean.id && UserDefaults.standard.bool(forKey: pastePreference)
+    }
     static let screen = Self(id: "screen", name: "On-screen keyboard", keys: [:])
     static let layouts: [Self] = {
         guard let file = Bundle.main.url(forResource: "KeyboardLayouts", withExtension: "json"),
@@ -17,11 +23,17 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
         return maps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }()
 
+    // Skydive handles Hangul as a whole line. Other text keeps the original US map.
+    static let korean = Self(id: "ko-2set", name: "Korean · Standard 2-set",
+                             keys: layouts.first { $0.id == defaultID }?.keys ?? [:])
+    static let initialID = Bundle.main.preferredLocalizations.first?.hasPrefix("ko") == true
+        ? korean.id : defaultID
     static func selected(_ id: String) -> Self {
-        layouts.first { $0.id == id } ?? screen
+        if id == korean.id { return korean }
+        return layouts.first { $0.id == id } ?? screen
     }
     static var current: Self {
-        selected(UserDefaults.standard.string(forKey: preference) ?? defaultID)
+        selected(UserDefaults.standard.string(forKey: preference) ?? initialID)
     }
 
     /// Keep a dead key and its base letter together. Never type a partial match.
@@ -39,7 +51,7 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
         if id == Self.screen.id {
             return "To type, tap the keys and suggestions of the keyboard on screen. If none shows, ask the owner to open it."
         }
-        return (id == Self.defaultID ? "" : "Text is typed on a \(name) keyboard. ") + "If text can't be typed, tap its keys on the keyboard on screen."
+        return (id == Self.defaultID || id == Self.korean.id ? "" : "Text is typed on a \(name) keyboard. ") + "If text can't be typed, tap its keys on the keyboard on screen."
     }
     /// Why a text wasn't typed. Nothing is typed unless all of it can be.
     func refusal(_ text: String) -> String {

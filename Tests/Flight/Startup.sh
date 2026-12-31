@@ -181,6 +181,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     enum Follow {case retry, prepare, start}
     var todo=[String](),todoNow=0,follow:Follow?,tries=0,prepared=false,resume=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,outside:Int32=0,ask:Int?
     var needsPairing=false, installedHere=false,preparing=false,readyForLogin=false,supportStep:SupportStep = .idle
+    var tapBegan=0.0, lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     var retiredReads=[String:Int](),recoveryCount=0
     var ticket=UUID(), tunnel:RecoveryTunnel?, driver:FlightDriver?
     var ticks=0, taps=0, events=0, switches=0, frames=0, rejected=0, latencies=[Int](), activeSeconds=0

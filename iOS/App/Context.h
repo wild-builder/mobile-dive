@@ -43,6 +43,10 @@ char *flight_bring_back(FlightNames *, RRDevice *, int32_t pid);
 // when it can't tell.
 char *flight_front_name(FlightNames *, RRDevice *, int32_t pid);
 
+// Main app identifier for local input routing only. Null on unknown or
+// ambiguous identity. Recheck the foreground PID before input.
+char *flight_front_bundle(FlightNames *, RRDevice *, int32_t pid);
+
 // Open an https address in Safari. Sends no input.
 char *flight_open_page(RRDevice *, const char *address);
 #ifdef __cplusplus

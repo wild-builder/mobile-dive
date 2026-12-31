@@ -51,7 +51,7 @@ struct SelfCheckView: View {
     @ViewBuilder private var inner: some View {
         switch kind {
         case "connection": ConnectionPage(paired: true) { _ in }
-        case "keyboard": KeyboardPage(selected: .constant(TypingLayout.defaultID))
+        case "keyboard": KeyboardPage(selected: .constant(TypingLayout.current.id))
         case "ai": YourAIPage(brain: .skydive) { _ in }
         case "mix": YourAIPage(brain: .mix) { _ in }
         case "mind": YourAIPage(brain: .phone) { _ in }
@@ -154,8 +154,13 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
-        // Each test starts from nothing, whatever ran before it.
-        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        // Only the second launch of the keyboard persistence check keeps its test settings.
+        if !args.contains("--test-keep-settings") {
+            UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        }
+        if args.contains("--test-explicit-us") {
+            UserDefaults.standard.set(TypingLayout.defaultID, forKey: TypingLayout.preference)
+        }
         // Unfinished setup starts a check by itself.
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }

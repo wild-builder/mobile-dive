@@ -223,7 +223,7 @@ struct ConnectionPage: View {
 }
 
 private struct KeyboardChoice: View {
-    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.defaultID
+    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.initialID
     var body: some View {
         NavigationLink { KeyboardPage(selected: $selected) } label: {
             FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.selected(selected).displayName)) }
@@ -234,37 +234,99 @@ private struct KeyboardChoice: View {
 
 private extension TypingLayout {
     var displayName: String {
-        id == Self.screen.id ? String(localized: "On-screen keyboard") : name
+        if id == Self.korean.id { return String(localized: "Korean · Standard 2-set") }
+        return id == Self.screen.id ? String(localized: "On-screen keyboard") : name
+    }
+}
+
+private extension SoriInputIssue {
+    var guidance: LocalizedStringKey {
+        switch self {
+        case .noKeyboard: "Tap the text field and make sure the keyboard is visible."
+        case .wrongLayout: "Hold your iPhone upright and switch to the full-width Korean Standard keyboard."
+        case .interrupted: "Typing stopped partway through. Check the draft before continuing."
+        case .length: "This is too long for one request. Try a shorter sentence."
+        case .characters: "The keyboard cannot type some of these characters. Check the symbols and try again."
+        case .destination: "The active app changed or could not be verified. Check the text field."
+        case .duplicate: "A repeated request was stopped. Check the draft."
+        case .singleLine: "Use a single line of text without a line break."
+        case .unconfirmed: "The result could not be verified. Check the draft before trying again."
+        }
     }
 }
 
 struct KeyboardPage: View {
     @Binding var selected: String
+    @AppStorage(TypingLayout.pastePreference) private var allowsPaste = false
     @State private var query = ""
+    @State private var searching = false
     @Environment(\.dismiss) private var dismiss
+    private var showKorean: Bool {
+        query.isEmpty || "한국어 한글 표준 두벌식 Korean Standard 2-set ko-2set".localizedStandardContains(query)
+    }
     private var found: [TypingLayout] {
         TypingLayout.layouts.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.id.hasPrefix(query.lowercased()) }
     }
     var body: some View {
         List {
+            if showKorean {
+                Section {
+                    choice(.korean)
+                } header: {
+                    Text("Skydive")
+                } footer: {
+                    Text("Use the full-width Korean Standard keyboard in portrait. Skydive combines Hangul and switches between Korean and English automatically.")
+                }
+                if selected == TypingLayout.korean.id && query.isEmpty {
+                    if let issue = SoriInputIssue.last {
+                        Section("Last typing issue") {
+                            Label(issue.guidance, systemImage: "exclamationmark.circle")
+                                .font(.subheadline).foregroundStyle(FlightPalette.warning)
+                                .listRowBackground(FlightPalette.surface)
+                        }
+                    }
+                    Section {
+                        Toggle("Allow pasting for Korean text", isOn: $allowsPaste)
+                            .tint(FlightPalette.accent)
+                            .accessibilityIdentifier("keyboard.korean.paste")
+                            .listRowBackground(FlightPalette.surface)
+                    } footer: {
+                        Text("Only in Notes, KakaoTalk and ChatGPT, for long lines or unsupported characters. This replaces your clipboard and may sync to other Apple devices. iOS may ask for permission.")
+                    }
+                }
+            }
             if query.isEmpty {
                 Section { choice(.screen) } footer: { Text("Taps the keys you see. Slower, but works in any language.") }
             }
-            Section("Match your iPhone’s keyboard") { ForEach(found) { choice($0) } }
+            let matches = found
+            if !matches.isEmpty {
+                Section("Match your iPhone’s keyboard") { ForEach(matches) { choice($0) } }
+            }
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background { FlightPalette.ground.ignoresSafeArea() }
         .navigationTitle("Keyboard").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Find a layout")
+        .searchable(text: $query, isPresented: $searching, prompt: "Find a layout")
     }
     private func choice(_ layout: TypingLayout) -> some View {
         Button {
-            selected = layout.id
-            dismiss()
+            if layout.id == TypingLayout.korean.id {
+                // Reveal the separate opt-in without leaving the page.
+                selected = layout.id
+                query = ""
+                searching = false
+            } else {
+                allowsPaste = false
+                selected = layout.id
+                dismiss()
+            }
         } label: {
             HStack {
                 Text(verbatim: layout.displayName)
                 Spacer()
-                if layout.id == selected { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
+                if layout.id == selected {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold))
+                        .foregroundStyle(FlightPalette.accent).accessibilityHidden(true)
+                }
             }
             .contentShape(Rectangle())
         }
