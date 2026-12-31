@@ -63,7 +63,7 @@ jobs:
               Tools/WildBuilder/auto_merge.py|Tools/WildBuilder/weekly.sh|Tools/WildBuilder/impact.py) ;;
               Tools/WildBuilder/open_prs.py|Tests/WildBuilder/open_prs_test.py|Tests/WildBuilder/open_alerts_test.py) ;;
               Tests/WildBuilder/auto_merge_test.py) ;;
-              *) host=xcode-27; break ;;
+              *) host=macos-26-intel; break ;;
             esac
           done < "$RUNNER_TEMP/changes"
           echo "host=$host" >> "$GITHUB_OUTPUT"
