@@ -15,6 +15,9 @@ import AppIntents
 
 @main struct Steps {
     @MainActor static func main() async throws {
+        precondition(AirplaneStep.allowedExecutionTargets == .main)
+        precondition(WiFiStep.allowedExecutionTargets == .main)
+        precondition(CallStep.allowedExecutionTargets == .main)
         let live = ControlHost.live
         func after(_ wait: Int, _ change: @escaping @MainActor () -> Void) {
             Task { try await Task.sleep(for: .milliseconds(wait)); change() }
