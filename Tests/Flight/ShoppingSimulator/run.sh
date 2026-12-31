@@ -29,6 +29,11 @@ xcrun simctl launch "$sim" local.probe65.search.app >/dev/null
 sleep 3
 xcrun simctl terminate "$sim" local.probe65.search.app
 xcrun simctl ui "$sim" appearance light
+# Two isolated multi-line fields with no messaging or account access.
+if [[ ${DIVE_DRAFTS_ONLY:-0} == 1 ]]; then
+    xcodebuild "${args[@]}" test -only-testing:Checks/Composer
+    exit 0
+fi
 # The 468-tap limit case is opt-in and takes several minutes.
 if [[ ${DIVE_TEST_200:-0} == 1 ]]; then
     xcodebuild "${args[@]}" test -only-testing:Checks/Mixed/testKeyboardLimit
@@ -36,4 +41,4 @@ if [[ ${DIVE_TEST_200:-0} == 1 ]]; then
 fi
 xcodebuild "${args[@]}" test -only-testing:Checks/Checks/testQuery
 xcrun simctl ui "$sim" appearance dark
-xcodebuild "${args[@]}" test -skip-testing:Checks/Checks/testQuery -skip-testing:Checks/Mixed/testKeyboardLimit
+xcodebuild "${args[@]}" test -skip-testing:Checks/Checks/testQuery -skip-testing:Checks/Mixed/testKeyboardLimit -skip-testing:Checks/Composer

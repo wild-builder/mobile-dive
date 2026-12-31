@@ -19,3 +19,7 @@
 ## 검증
 
 `make test`로 자모 변환, 11,172개 음절의 두벌식 배열, 키 입력 순서, 중복·화면 전환·허용 설정을 검사한다. `bash Tests/Flight/ShoppingSimulator/run.sh`는 iOS 시뮬레이터의 실제 입력값을 비교한다. `FLIGHT_SIMS=1 make ui`는 설정과 공유 절차를 확인한다. `python3 -B Tests/WildBuilder/keyboard_baseline_test.py`는 빌드 78에서 79로 바뀐 범위를 전체 Git 이력으로 검사한다. 실제 음성 인식과 다른 앱의 처리 결과는 실기기에서 구분해 확인한다.
+
+### 긴 문장 자동 확인
+
+`DIVE_DRAFTS_ONLY=1 bash Tests/Flight/ShoppingSimulator/run.sh`로 임시 iPhone 18 Pro 시뮬레이터에서 메모형 50자와 채팅형 62자를 검사한다. 앱의 자판 판별과 입력 코드를 사용하고, 최종 문장이 예문과 일치하며 붙여넣기·엔터·전송 콜백이 각각 0회인지 확인한다. 채팅형 전송 버튼은 횟수만 세며 네트워크에 연결되지 않는다. 이 검사는 음성 인식, 실제 통화 및 외부 앱의 동작까지 확인하지는 않는다.
