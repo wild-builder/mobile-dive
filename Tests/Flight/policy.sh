@@ -9,14 +9,21 @@ swiftc -parse-as-library iOS/App/{LaunchName,Channel,PilotAction,TypingLayout,Fl
 swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,OwnerWords,PhoneSetting,Direct,PhoneMove,RouterSetup,RouterModels,MindStep,MindList,ScreenRead,CallStage}.swift Tests/Flight/Moves.swift -o "$work/moves"
 "$work/moves"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$work/Phase.swift"
+# The macOS 26 host SDK predates AppIntents' execution-target type. Only
+# model its value in the two host tests. SDK 27 and the app use Apple's type.
+targets="$work/IntentTargets.swift"
+: > "$targets"
+if [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]; then
+    echo 'enum IntentExecutionTargets: Equatable, Sendable { case main }' > "$targets"
+fi
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{StartAction,SoriCellular,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
+    iOS/App/{StartAction,SoriCellular,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" "$targets" Tests/Flight/Control.swift -o "$work/controls"
 "$work/controls"
 swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,RouterSetup,RouterModels,SoriSharing}.swift \
     Tests/WildBuilder/Sharing.swift -o "$work/sharing"
 "$work/sharing"
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{AirplaneStep,SoriCellular}.swift "$work/Phase.swift" Tests/Flight/Steps.swift -o "$work/steps"
+    iOS/App/{AirplaneStep,SoriCellular}.swift "$work/Phase.swift" "$targets" Tests/Flight/Steps.swift -o "$work/steps"
 "$work/steps"
 # Build 23 crashed on every notification tap. The async form of this callback
 # finishes off the main thread, and iOS ends an app that does that.
