@@ -1,4 +1,4 @@
-// Modified by Wild Builder for external AI sharing consent tests.
+// Modified by Wild Builder for sharing consent and original controls in the Korean UI.
 import XCTest
 
 @MainActor final class UI: XCTestCase {
@@ -6,6 +6,9 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = args
+        if !args.contains("-AppleLanguages") {
+            app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        }
         app.launch()
         // Active states intentionally hide Settings. Wait for the relevant
         // view rather than requiring a hidden control in their AX tree.
@@ -230,14 +233,18 @@ import XCTest
         let app = open("--test-paired","--test-signed-in")
         defer { app.terminate() }
         if app.buttons["flight.skip"].exists { button(app,"flight.skip").tap() }
-        connection(app,"flight.check").tap()
+        let check = connection(app, "flight.check")
+        for name in ["settings.automaticCellular", "settings.installCellularShortcut", "settings.saveCellularShortcut"] {
+            XCTAssertFalse(app.descendants(matching: .any)[name].exists, name)
+        }
+        check.tap()
         visible(app,"Connection works")
         button(app,"flight.start")
         XCTAssertFalse(app.buttons["flight.stop"].exists)
         XCTAssertFalse(app.staticTexts["Share your screen"].exists)
     }
     func testErrorRecoveryAndSharingCancel() {
-        let app = open("--test-paired","--test-signed-in","--test-error","-AppleLanguages","(en)","-AppleLocale","en_US")
+        let app = open("--test-paired","--test-signed-in","--test-error")
         defer { app.terminate() }
         if app.buttons["flight.skip"].exists { button(app,"flight.skip").tap() }
         if app.buttons["flight.dismiss"].exists {button(app,"flight.dismiss").tap()}
@@ -245,7 +252,7 @@ import XCTest
         button(app,"flight.start")
         capture(app,"ready")
         button(app,"flight.start").tap()
-        button(app,"Agree and continue").tap()
+        button(app, "Agree and continue").tap()
         visible(app,"Share your screen")
         capture(app,"sharing")
         let settings = app.buttons["flight.settings"].firstMatch
@@ -253,6 +260,8 @@ import XCTest
         button(app,"flight.stop").tap()
         button(app,"flight.start")
     }
+    // Use real SwiftUI screens with the offline call double. No capture,
+    // account, pairing or live actions on a physical phone.
     func testSharingConsentAndWithdrawal() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
@@ -260,19 +269,21 @@ import XCTest
         button(app, "flight.start").tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.contains { $0.label.contains("OpenAI") })
+        capture(app, "sharing-consent")
         button(app, "취소").tap()
         XCTAssertFalse(app.buttons["flight.stop"].exists)
         button(app, "flight.start").tap()
         button(app, "동의하고 계속").tap()
-        visible(app, "Share your screen")
+        visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.start").tap()
-        visible(app, "Share your screen")
+        visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.settings").tap()
         button(app, "settings.privacy").tap()
         visible(app, "소리다이브 개인정보 처리방침")
         visible(app, "Wild Builder · 2026년 12월 29일")
+        capture(app, "sharing-policy")
         button(app, "privacy.revoke").tap()
         XCTAssertFalse(app.buttons["privacy.revoke"].exists)
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
@@ -280,5 +291,57 @@ import XCTest
         button(app, "flight.start").tap()
         button(app, "취소").tap()
         XCTAssertFalse(app.buttons["flight.stop"].exists)
+    }
+
+    func testKoreanLaunchAndPrivacy() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        visible(app, "무엇을 도와드릴까요?")
+        let notice = app.staticTexts["flight.privacy"].firstMatch
+        XCTAssertTrue(notice.label.contains("OpenAI"))
+        XCTAssertFalse(app.buttons["flight.share"].exists)
+        let start = button(app, "flight.start")
+        XCTAssertTrue(start.label.contains("통화 시작"))
+        capture(app, "korean-ready")
+        start.tap()
+        button(app, "동의하고 계속").tap()
+        visible(app, "화면 공유를 승인해 주세요")
+        button(app, "flight.stop").tap()
+        button(app, "flight.settings").tap()
+        let keyboard = button(app, "flight.keyboard")
+        XCTAssertTrue(keyboard.label.contains("키보드"))
+        XCTAssertFalse(app.descendants(matching: .any)["settings.korean"].exists)
+        XCTAssertFalse(app.staticTexts["한글 자동 입력"].exists)
+        keyboard.tap()
+        XCTAssertTrue(app.navigationBars["키보드"].waitForExistence(timeout: 5))
+        let onScreen = button(app, "화면 키보드")
+        capture(app, "korean-keyboard")
+        onScreen.tap()
+        XCTAssertTrue(button(app, "flight.keyboard").label.contains("화면 키보드"))
+    }
+
+    func testKoreanReconnecting() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "recovering",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        visible(app, "기기 제어를 다시 연결하고 있어요")
+        visible(app, "제어가 멈춰도 화면과 음성 공유는 계속될 수 있어요.")
+        XCTAssertFalse(app.buttons["flight.allow"].exists)
+        XCTAssertFalse(app.buttons["flight.send"].exists)
+        let stop = button(app, "flight.stop")
+        XCTAssertTrue(stop.label.contains("통화 종료"))
+        stop.tap()
+        button(app, "flight.start")
+    }
+    func testActiveCaptureAndRetry() {
+        let connecting = open("--test-paired", "--test-signed-in", "--test-preview", "shared")
+        XCTAssertTrue(connecting.descendants(matching: .any)["flight.liveTime"].firstMatch.waitForExistence(timeout: 6))
+        button(connecting, "flight.stop").tap()
+        connecting.terminate()
+        let retry = open("--test-paired", "--test-signed-in", "--test-preview", "fault-31-call")
+        defer { retry.terminate() }
+        button(retry, "flight.start")
+        XCTAssertTrue(retry.staticTexts["flight.privacy"].label.contains("OpenAI"))
     }
 }

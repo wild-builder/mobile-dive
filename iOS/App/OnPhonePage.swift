@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+@MainActor func localFailure(_ reason: String) -> String {
+    if reason.hasPrefix("Restart this iPhone first. If it still doesn’t open, set it up again.") {
+        return String(localized: "Restart this iPhone first. If it still doesn’t open, set it up again. That can take \(PhoneMind.minutes) minutes.")
+    }
+    return SoriFault.message(.session(reason))
+}
+
 /// The AI on this iPhone, opened from Settings.
 struct OnPhonePage: View {
     let close: () -> Void
@@ -31,18 +38,24 @@ struct MindSections: View {
                     } message: { Text("To use it again, you download and set it up again.") }
             }
         }
-        FlightSection(footer: "For fixing a problem. What you said, each step and any errors, only on your clipboard.") {
+        FlightSection(footer: "Copy action types and errors to the clipboard for troubleshooting. Speech, typed text and screen contents are omitted.") {
             CopyReport { MindReport.text() }
         }
     }
     private var note: LocalizedStringKey? {
         if mind.testing { return "One moment…" }
-        return mind.tested.map { "\($0)" }
+        return mind.tested.map { result in
+            if SoriBrand.korean, result.hasPrefix("Works · "), result.hasSuffix(" s a step") {
+                let value = result.dropFirst("Works · ".count).dropLast(" s a step".count)
+                return "정상 작동 · 단계당 \(String(value))초"
+            }
+            return "\(SoriBrand.localized(result))"
+        }
     }
     private var footer: LocalizedStringKey? {
         switch mind.state {
-        case .preparing, .downloading: return mind.held ? "You can use other apps meanwhile. iOS shows the progress." : "Keep Mobile Dive open until it’s done."
-        case .ready where mind.again != nil: return mind.held ? "You can use other apps meanwhile. Don’t restart this iPhone, or it starts over." : "Keep Mobile Dive open. Don’t restart this iPhone, or it starts over."
+        case .preparing, .downloading: return mind.held ? "You can use other apps meanwhile. iOS shows the progress." : "Keep SoriDive open until it’s done."
+        case .ready where mind.again != nil: return mind.held ? "You can use other apps meanwhile. Don’t restart this iPhone, or it starts over." : "Keep SoriDive open. Don’t restart this iPhone, or it starts over."
         default: break
         }
         return mind.state == .ready ? "Quick when you name what’s on screen. Slower than Skydive on bigger tasks, with more mistakes." : nil
@@ -61,15 +74,15 @@ struct MindSections: View {
                 HStack {
                     Text("Downloading").font(.headline)
                     Spacer()
-                    Button("Stop") { mind.stop() }.font(.subheadline.weight(.medium)).accessibilityIdentifier("mind.stop")
+                    Button("Stop") { mind.stop() }.buttonStyle(FlightTextButton()).accessibilityIdentifier("mind.stop")
                 }
                 MindProgress()
             }
         case .preparing: working("Setting up")
-        case .failed(let why): start(mind.jammed ? "The AI didn’t open" : "That didn’t work", why, mind.jammed ? "Set up again" : "Try again")
+        case .failed(let why): start(mind.jammed ? "The AI didn’t open" : "That didn’t work", localFailure(why), mind.jammed ? "Set up again" : "Try again")
         case .waiting, .missing:
-            if PhoneMind.here { start("Set it up once", "iOS fits the AI to this iPhone. It takes about \(PhoneMind.minutes) minutes.", "Set up") }
-            else { start("Download it once", "\(PhoneMind.size) GB from GitHub, best on Wi-Fi. Then about \(PhoneMind.minutes) minutes of setup.", "Download") }
+            if PhoneMind.here { start("Set it up once", String(localized: "iOS fits the AI to this iPhone. It takes about \(PhoneMind.minutes) minutes."), "Set up") }
+            else { start("Download it once", String(localized: "\(PhoneMind.size) GB from GitHub, best on Wi-Fi. Then about \(PhoneMind.minutes) minutes of setup."), "Download") }
         }
     }
     private func working(_ title: LocalizedStringKey) -> some View {
@@ -98,7 +111,7 @@ struct MindProgress: View {
         switch mind.state {
         case .downloading(let bytes):
             let all = Int64(MindDownload.bytes)
-            bar(min(Double(bytes) / Double(all), 1), "\(PhoneMind.gigabytes(bytes)) of \(PhoneMind.size) GB")
+            bar(min(Double(bytes) / Double(all), 1), "\(PhoneMind.gigabytes(bytes)) / \(PhoneMind.size) GB")
         case .preparing(let since, _): clock(since, of: PhoneMind.usual)
         default:
             if let since = mind.mending { clock(since, of: PhoneMind.mend) } else if let since = mind.again { clock(since, of: PhoneMind.usual) }
@@ -109,7 +122,7 @@ struct MindProgress: View {
         TimelineView(.periodic(from: since, by: 1)) { clock in
             let spent = max(0, clock.date.timeIntervalSince(since)), minutes = usual < 300 ? 2 : PhoneMind.minutes
             bar(PhoneMind.reached(spent, of: usual), Duration.seconds(spent).formatted(.time(pattern: .minuteSecond))
-                + (spent < Double(minutes * 60) ? " of about \(minutes) minutes" : ", longer than usual"))
+                + (spent < Double(minutes * 60) ? String(localized: " of about \(minutes) minutes") : String(localized: ", longer than usual")))
         }
     }
     private func bar(_ value: Double, _ words: String) -> some View {
@@ -129,7 +142,7 @@ extension PhoneMind {
 struct CopyButton: View {
     @State private var copied = false
     var body: some View {
-        Button(copied ? "Copied" : "Copy debug report") {
+        Button(copied ? String(localized: "Copied") : String(localized: "Copy debug report")) {
             UIPasteboard.general.string = MindReport.text()
             copied = true
         }

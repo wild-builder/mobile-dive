@@ -1,4 +1,4 @@
-// Modified by Wild Builder to request consent for external AI sharing.
+// Modified by Wild Builder for the SoriDive interface and sharing consent.
 import AVFAudio
 import SwiftUI
 import UIKit
@@ -15,13 +15,18 @@ struct LiveView: View {
     @State private var page: AuthorizationPage?
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
-    @State private var pendingConsent: SoriSharing?
     @AppStorage("flight.completedSetup") private var completedSetup = false
     @AppStorage(SpeechChoice.speaks) private var speaks = false
     @State private var pendingCheck = false
     @State private var draft = ""
-    /// Whole spins of the cloud, one for each tap.
-    @State private var turns = 0.0
+    @AppStorage("sori.appearance") private var appearance = "system"
+    @AppStorage("sori.animations") private var animations = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var ended = false
+    @State private var pendingConsent: SoriSharing?
+    private var presentation: SoriCallPresentation {
+        SoriCallPresentation(model, setup: setup, micDenied: micDenied)
+    }
     @FocusState private var writing: Bool
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
 
@@ -69,26 +74,46 @@ struct LiveView: View {
     private var settled: Bool {
         idle && !interrupted && setup.paired && model.signedIn && !micDenied
     }
+    // A retry can start sharing just like the main call button.
+    private var showsCallDisclosure: Bool {
+        guard idle, setup.paired, model.signedIn, !micDenied else { return false }
+        return model.fault?.fix != .pair && model.fault?.fix != .appSettings
+    }
     private var elapsed: String {
         String(format: "%d:%02d", model.activeSeconds / 60, model.activeSeconds % 60)
     }
 
     // In three parts, so that the compiler names a mistake instead of giving up.
     var body: some View {
-        following
-            .alert(SoriSharing.text("화면과 음성을 공유할까요?", "Share your screen and voice?"),
+        routed
+            .alert(SoriBrand.text("화면과 음성을 공유할까요?", "Share your screen and voice?"),
                    isPresented: Binding(get: { pendingConsent != nil }, set: { if !$0 { pendingConsent = nil } }),
                    presenting: pendingConsent) { sharing in
-                Button(SoriSharing.text("동의하고 계속", "Agree and continue")) {
+                Button(SoriBrand.text("동의하고 계속", "Agree and continue")) {
                     pendingConsent = nil
                     guard canStart, sharing == SoriSharing.current(model.brain) else { return }
                     sharing.approve()
                     model.start()
                 }
-                Button(SoriSharing.text("취소", "Cancel"), role: .cancel) { pendingConsent = nil }
+                Button(SoriBrand.text("취소", "Cancel"), role: .cancel) { pendingConsent = nil }
             } message: { sharing in
                 Text(verbatim: sharing.notice)
             }
+            .preferredColorScheme(SoriTheme.scheme(appearance))
+            .onChange(of: model.phase) { before, after in
+                if before == .live && after == .stopping { ended = true }
+                if after != .idle && after != .stopping { ended = false }
+                if after != .live { draft = ""; writing = false }
+            }
+            .task(id: ended && idle) {
+                guard ended && idle else { return }
+                do { try await Task.sleep(for: .seconds(2.4)) } catch { return }
+                ended = false
+            }
+    }
+
+    private var routed: some View {
+        following
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                 pendingConsent = nil
             }
@@ -122,7 +147,7 @@ struct LiveView: View {
     private var home: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header.padding(.leading, 22).padding(.trailing, 12).padding(.top, 6)
+                header.padding(.horizontal, 22).padding(.top, 8)
                 if guided {
                     FlightGuide(
                         model: model, device: setup,
@@ -132,7 +157,6 @@ struct LiveView: View {
                             completedSetup = true
                         }, test: { showTest = true }, router: { sheet = .router }, more: { sheet = .options })
                 } else {
-                    if idle, !interrupted { MakerPills().padding(.horizontal, 22).padding(.top, 8) }
                     // Without the room, the same page scrolls.
                     ViewThatFits(in: .vertical) {
                         stage(airy: true)
@@ -140,7 +164,8 @@ struct LiveView: View {
                             .scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(sharing ? .top : .bottom, for: .alignment).fadesBelow()
                     }
                     .frame(maxWidth: 520, maxHeight: .infinity)
-                    VStack(spacing: 14) {
+                    VStack(spacing: 16) {
+                        if settled && !typeSize.isAccessibilitySize { readiness }
                         action
                         if !typeSize.isAccessibilitySize { disclosure }
                     }
@@ -150,7 +175,7 @@ struct LiveView: View {
             }
             .foregroundStyle(FlightPalette.ink)
             .background { FlightPalette.ground.ignoresSafeArea() }
-            .animation(reduced ? nil : .smooth(duration: 0.32), value: model.phase)
+            .animation(reduced || !animations ? nil : .smooth(duration: 0.32), value: model.phase)
             .toolbar(.hidden, for: .navigationBar)
             // The touch probe requires its window's root controller to be free
             // of presented controllers. Push it only after the sheet is gone.
@@ -162,8 +187,7 @@ struct LiveView: View {
                     .toolbar(.visible, for: .navigationBar)
             }
         }
-        .preferredColorScheme(.light)
-        .tint(FlightPalette.ink)
+        .tint(FlightPalette.accent)
         .sheet(item: $sheet, onDismiss: finishSheet) { panel in
             Group {
                 switch panel {
@@ -236,35 +260,54 @@ struct LiveView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 6) {
-                FlightPointer().fill(FlightPalette.ink).frame(width: 17, height: 17).accessibilityHidden(true)
-                Text("Mobile Dive").font(.headline).tracking(-0.3)
-                    .lineLimit(1).minimumScaleFactor(0.72).accessibilityAddTraits(.isHeader)
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                SoriMark().frame(width: 26, height: 26).foregroundStyle(FlightPalette.accent)
+                Text(verbatim: "SoriDive")
+                    .font(.title3.weight(.bold)).tracking(-0.5)
+                    .lineLimit(1).minimumScaleFactor(0.68).accessibilityAddTraits(.isHeader)
+                    .accessibilityLabel(SoriBrand.name)
             }
-            Spacer(minLength: 8)
-            if live {
+            Spacer(minLength: 0)
+            // Capture is already active while the AI service connects.
+            if live || model.phase == .connecting {
                 HStack(spacing: 7) {
-                    Circle().fill(FlightPalette.stop).frame(width: 8, height: 8).accessibilityHidden(true)
-                    Text(elapsed).font(.subheadline.weight(.medium)).monospacedDigit()
+                    Image(systemName: "rectangle.inset.filled.and.person.filled")
+                    Text(SoriBrand.text("공유 중", "Sharing"))
+                    if live { Text(verbatim: elapsed).monospacedDigit() }
                 }
-                .padding(.trailing, 10).accessibilityElement(children: .combine).accessibilityLabel("Call time \(elapsed)")
-            }
-            if idle {
-                ShareLink(item: Maker.site) { Image(systemName: "square.and.arrow.up") }
-                    .buttonStyle(FlightIconButton()).accessibilityLabel("Share Mobile Dive").accessibilityIdentifier("flight.share")
-                tool("Help", "questionmark", id: "flight.help") { sheet = .help }
-                tool("Settings", "gearshape", id: "flight.settings") { sheet = .settings }
-                if canSkip {
-                    tool("Close setup", "xmark", id: "flight.skip") {
-                        pendingCheck = false
-                        model.dismissError()
-                        completedSetup = true
+                .font(.subheadline.weight(.semibold)).foregroundStyle(FlightPalette.stop)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(live ? SoriBrand.text("마이크 입력 레벨 \(Int(level * 100))%", "Microphone input level \(Int(level * 100))%") : "")
+                .accessibilityIdentifier("flight.liveTime")
+            } else if idle {
+                HStack(spacing: 2) {
+                    tool("Help", "questionmark", id: "flight.help") { sheet = .help }
+                    tool("Settings", "gearshape", id: "flight.settings") { sheet = .settings }
+                    if canSkip {
+                        tool("Close setup", "xmark", id: "flight.skip") {
+                            pendingCheck = false
+                            model.dismissError()
+                            completedSetup = true
+                        }
                     }
                 }
+                .padding(.horizontal, 3)
+                .glassEffect(.regular, in: .capsule)
             }
         }
         .frame(minHeight: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var readiness: some View {
+        HStack(spacing: 8) {
+            Circle().fill(FlightPalette.good).frame(width: 7, height: 7)
+                .padding(4).background(FlightPalette.good.opacity(0.10), in: Circle()).accessibilityHidden(true)
+            let service = model.brain == .phone ? SoriBrand.text("기기 내 AI", "On-device AI") : model.brain.title
+            Text(verbatim: SoriBrand.text("\(service) 연결 준비 완료", "\(service) ready"))
+                .font(.subheadline.weight(.medium))
+        }.foregroundStyle(FlightPalette.accent)
+            .accessibilityIdentifier("flight.ready")
     }
     /// Setup was finished before, and only opened again.
     private var canSkip: Bool {
@@ -279,96 +322,87 @@ struct LiveView: View {
     private var sharing: Bool { model.phase == .sharing || !model.todo.isEmpty }
 
     @ViewBuilder private func stage(airy: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let state = presentation
+        VStack(spacing: 0) {
             if sharing {
-                FlightTitle(title: headline).padding(.bottom, 28)
-                FlightSteps(steps: model.todo.isEmpty ? SharePanel.steps : model.todo, now: model.todo.isEmpty ? 0 : model.todoNow)
+                HStack(spacing: 12) {
+                    if model.phase == .sharing && !typeSize.isAccessibilitySize {
+                        SoriWave(mood: .sharing, paused: paused, symbol: "rectangle.on.rectangle")
+                            .frame(width: 88, height: 70)
+                    }
+                    FlightTitle(title: state.headline)
+                }.padding(.bottom, 26)
+                FlightSteps(steps: model.todo.isEmpty ? SharePanel.steps : model.todo.map(SoriBrand.localized),
+                            now: model.todo.isEmpty ? 0 : model.todoNow)
                 if airy { Spacer(minLength: 0) }
             } else {
                 if airy { Spacer(minLength: 8) }
-                if !typeSize.isAccessibilitySize || live { orb.frame(maxWidth: .infinity) }
+                if !interrupted && !typeSize.isAccessibilitySize && !writing {
+                    let compact = answer != nil || said != nil || model.ask != nil || !airy
+                    SoriWave(mood: state.mood, level: level, paused: paused, symbol: state.symbol)
+                        .frame(height: compact ? 140 : 258)
+                        .padding(.horizontal, -24).padding(.bottom, compact ? 4 : 20)
+                }
+                message(state)
+                if typeSize.isAccessibilitySize && showsCallDisclosure {
+                    if settled { readiness.padding(.top, 18) }
+                    disclosure.padding(.top, 12)
+                }
                 if airy { Spacer(minLength: 8) }
-                message.padding(.top, airy ? 0 : 28)
-                if typeSize.isAccessibilitySize { disclosure.padding(.top, 20) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 24).padding(.top, sharing ? 28 : 12).padding(.bottom, 12)
+        .padding(.horizontal, 24).padding(.top, sharing ? 28 : 10).padding(.bottom, 12)
     }
 
-    private var orb: some View {
-        let size: CGFloat = typeSize.isAccessibilitySize ? 96 : answer != nil || said != nil || model.ask != nil ? 132 : interrupted ? 0 : 216
-        return FlightCloud(level: level, live: live, moving: !idle, paused: paused)
-            .frame(width: size, height: size).opacity(size == 0 ? 0 : 1)
-            .contentShape(Circle())
-            .rotationEffect(.degrees(turns * 360))
-            .onTapGesture {
-                reset()
-                withAnimation(reduced ? nil : .spring(duration: 0.7, bounce: 0.32)) { turns += 1 }
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: turns)
-            .modifier(FlightBob(on: idle && !interrupted && !paused))
-    }
-    /// Put away the last answer, error or check and return to "Ready when you are".
     private func reset() {
         guard idle else { return }
-        withAnimation(reduced ? nil : .smooth(duration: 0.32)) { model.clear() }
+        withAnimation(reduced || !animations ? nil : .smooth(duration: 0.32)) { model.clear() }
     }
 
-    private var headline: String {
-        if setup.pairing || setup.busy { return setup.title }
-        if model.signingIn { return "Finish signing in" }
-        switch model.phase {
-        case .idle:
-            if interrupted, let fault = model.fault { return fault.title }
-            if micDenied { return "Turn on the microphone" }
-            if model.checked { return "Connection works" }
-            return "Ready when you are"
-        case .waking, .connecting: return model.checking ? "Checking your iPhone" : "Getting ready"
-        case .sharing: return "Share your screen"
-        case .live: return model.ask == nil ? "Listening" : "Allow this step?"
-        case .testing: return "Checking your iPhone"
-        case .stopping: return model.status.isEmpty ? "Ending the call" : "Getting ready"
-        }
-    }
-    private var detail: String {
-        if setup.pairing || setup.busy { return setup.info }
-        if model.signingIn { return "Approve in the browser, then come back here." }
-        if interrupted { return model.fault?.message ?? "" }
-        if !model.status.isEmpty && model.phase != .idle { return model.status }
-        switch model.phase {
-        case .idle: return micDenied ? "\(model.brain.name) needs to hear you." : model.checked ? "\(model.brain.name) can control this iPhone. The local VPN is off again." : ""
-        case .live: return "Use any app. Come back here to reply or stop."
-        case .waking, .connecting, .testing: return "Keep Mobile Dive open."
-        case .sharing, .stopping: return ""
-        }
-    }
-    @ViewBuilder private var message: some View {
+    @ViewBuilder private func message(_ state: SoriCallPresentation) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if let answer {
+                HStack {
+                    Text("Last reply").font(.headline).foregroundStyle(FlightPalette.detail)
+                    Spacer()
+                    Button("Clear", action: reset).buttonStyle(FlightTextButton(color: FlightPalette.accent))
+                        .accessibilityIdentifier("flight.clear")
+                }
                 spoken(answer).accessibilityAction(named: "Clear answer", reset).accessibilityIdentifier("flight.answer")
             } else if let ask = model.ask, live {
-                FlightTitle(title: headline)
+                FlightTitle(title: state.headline)
                 Text(verbatim: ask.text).font(.title3).lineSpacing(3).privacySensitive()
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("flight.ask")
-            } else if let said {
+            } else if let said, state.mood != .recovering {
                 spoken(said).accessibilityIdentifier("flight.said")
-            } else {
-                FlightTitle(title: headline, words: detail)
-                if settled && !model.checked { Prompts() }
-                if interrupted, let fault = model.fault {
-                    FaultSteps(fault: fault).padding(.top, 14)
-                    HStack(spacing: 18) {
-                        FaultDetailsButton(fault: fault, report: model.report)
-                        Button("Dismiss", action: model.dismissError)
-                            .buttonStyle(FlightTextButton()).accessibilityIdentifier("flight.dismiss")
-                    }
-                    .padding(.leading, -6).padding(.top, 6)
+            } else if interrupted, let fault = model.fault {
+                FlightTitle(title: state.headline, words: state.detail)
+                FaultSteps(fault: fault).padding(.top, 12)
+                HStack(spacing: 18) {
+                    FaultDetailsButton(fault: fault, report: model.report)
+                    Button("Dismiss", action: model.dismissError)
+                        .buttonStyle(FlightTextButton()).accessibilityIdentifier("flight.dismiss")
                 }
+            } else {
+                VStack(spacing: 13) {
+                    Text(verbatim: ended && settled ? SoriBrand.text("통화를 종료했어요", "Call ended") : state.headline)
+                        .font(.title.weight(.bold)).tracking(-0.65)
+                        .accessibilityAddTraits(.isHeader)
+                    if !state.detail.isEmpty {
+                        Text(verbatim: state.detail).font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(3)
+                    }
+                    if settled && !model.checked && !ended && !typeSize.isAccessibilitySize {
+                        Prompts(paused: paused || voiceOver || !animations)
+                    }
+                }
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
             }
         }
     }
+
     /// Short answers are big. Long ones are for reading.
     private func spoken(_ words: String) -> some View {
         Text(verbatim: words)
@@ -381,7 +415,7 @@ struct LiveView: View {
     private var answering: some View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 4) {
-            TextField("Reply to \(model.brain.name)", text: $draft, axis: .vertical).lineLimit(1...4)
+            TextField(SoriBrand.text("글로 답하기", "Reply to \(model.brain.name)"), text: $draft, axis: .vertical).lineLimit(1...4)
                 .focused($writing).submitLabel(.send)
                 .onChange(of: draft) { _, text in
                     if text.hasSuffix("\n") { send() }
@@ -391,7 +425,7 @@ struct LiveView: View {
             Button(action: send) {
                 Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
                     .foregroundStyle(empty ? FlightPalette.detail : FlightPalette.ground)
-                    .frame(width: 38, height: 38).background(empty ? FlightPalette.soft : FlightPalette.ink, in: Circle())
+                    .frame(width: 38, height: 38).background(empty ? FlightPalette.soft : FlightPalette.accent, in: Circle())
                     .frame(width: 58, height: 56).contentShape(Rectangle())
             }
             .disabled(empty)
@@ -402,15 +436,15 @@ struct LiveView: View {
 
     @ViewBuilder private var action: some View {
         if live, model.ask != nil {
-            HStack(spacing: 10) {
+            let choices = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            choices {
                 Button("Don’t Allow") { model.allow(false) }.buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("flight.deny")
                 Button("Allow") { model.allow(true) }.buttonStyle(FlightButton()).accessibilityIdentifier("flight.allow")
             }
-            Button("Stop \(model.brain.name)", action: model.stop).buttonStyle(FlightTextButton(color: FlightPalette.stop))
-                .accessibilityIdentifier("flight.stop")
+            stopButton
         } else if live {
-            answering
-            primary("Stop \(model.brain.name)", id: "stop", tone: .stop, perform: model.stop)
+            if presentation.mood != .recovering { answering }
+            stopButton
         } else if !idle {
             primary("Cancel", id: "stop", tone: .quiet) {
                 if setup.pairing || setup.busy {
@@ -430,33 +464,50 @@ struct LiveView: View {
         } else if micDenied {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
-            HStack(spacing: 10) {
-                primary(interrupted ? "Try again" : model.brain.own ? "Start talking" : "Start Skydive", id: "start", perform: startWithConsent)
+            HStack(spacing: 12) {
+                Button(action: startWithConsent) {
+                    if typeSize.isAccessibilitySize {
+                        Text(interrupted ? "Try again" : "Start call")
+                    } else {
+                        Label(interrupted ? "Try again" : "Start call", systemImage: interrupted ? "arrow.clockwise" : "waveform")
+                    }
+                }
+                .buttonStyle(FlightButton()).accessibilityIdentifier("flight.start")
                 if !interrupted { SpeakButton() }
             }
         }
     }
+    private var stopButton: some View {
+        Button(action: model.stop) {
+            Label("End call", systemImage: "phone.down.fill")
+        }
+        .buttonStyle(FlightButton(.stop)).accessibilityIdentifier("flight.stop")
+    }
+
     private func primary(_ name: String, id: String, tone: FlightButton.Tone = .primary, perform: @escaping () -> Void) -> some View {
-        Button(name, action: perform).buttonStyle(FlightButton(tone)).accessibilityIdentifier("flight." + id)
+        Button(SoriBrand.localized(name), action: perform).buttonStyle(FlightButton(tone)).accessibilityIdentifier("flight." + id)
     }
     @ViewBuilder private var disclosure: some View {
-        if settled {
-            Text(voiceNote ?? who)
+        if showsCallDisclosure {
+            if let voiceNote { Text(voiceNote).font(.footnote).foregroundStyle(FlightPalette.detail) }
+            Text(verbatim: who)
                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
                 .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("flight.privacy")
         }
     }
     /// Who gets the screen and the voice.
     private var who: String {
         switch model.brain {
-        case .skydive: "OpenAI sees your screen and hears you during a call."
-        case .mix: "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
-        case .phone: "Your screen and voice stay on this iPhone."
+        case .skydive: SoriBrand.text("통화 중 전체 화면과 음성이 OpenAI에 공유됩니다.", "OpenAI receives your entire screen and voice during a call.")
+        case .mix: SoriBrand.text("통화 중 전체 화면은 \(RouterSetup.saved.hands.maker)에, 음성은 ElevenLabs에 공유됩니다.", "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call.")
+        case .phone: SoriBrand.text("화면과 음성은 이 iPhone에서만 처리됩니다.", "Your screen and voice stay on this iPhone.")
         }
     }
-    /// Only while the voice for spoken replies is on its way.
     private var voiceNote: String? {
-        if speaks, case .loading = BetterVoice.shared.state { return "Getting the voice ready… \(BetterVoice.shared.percent)%" }
+        if speaks, case .loading = BetterVoice.shared.state {
+            return SoriBrand.text("음성 답변 준비 중… \(BetterVoice.shared.percent)%", "Getting the voice ready… \(BetterVoice.shared.percent)%")
+        }
         return nil
     }
 
@@ -509,22 +560,28 @@ struct LiveView: View {
 
 /// The steps in iOS's own sharing panel.
 enum SharePanel {
-    static let steps = ["Turn on **Microphone**.", "Choose **Share Entire Screen**.", "Tap outside the panel to close it."]
+    static let steps = ["Turn on **Microphone**.", "Choose **Share Entire Screen**.", "Tap outside the panel to close it."].map(SoriBrand.localized)
 }
 
 /// Something to say, one idea at a time.
 private struct Prompts: View {
+    let paused: Bool
     @State private var index = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
+    private static let samples = [
+        SoriBrand.text("메모에 오늘 일정을 정리해 줘", "Make a note of today’s plans"),
+        SoriBrand.text("쿠팡에서 무선 이어폰 찾아 줘", "Find wireless earbuds on Coupang"),
+        SoriBrand.text("네이버에서 제주 날씨 알려 줘", "Look up the weather in Jeju")
+    ]
     var body: some View {
-        Text("Try “\(Suggestion.all[index].words)”").font(.title3).foregroundStyle(FlightPalette.detail).lineSpacing(2)
+        Text(verbatim: "“\(Self.samples[index])”")
+            .font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)
             .id(index).transition(.opacity)
-            // Room for the longest, so nothing jumps.
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
-            .task {
-                guard !reduced else { return }
-                while (try? await Task.sleep(for: .seconds(4))) != nil {
-                    withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % Suggestion.all.count }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .top)
+            .task(id: paused || reduced) {
+                guard !paused, !reduced else { return }
+                while (try? await Task.sleep(for: .seconds(7))) != nil {
+                    withAnimation(.easeInOut(duration: 0.45)) { index = (index + 1) % Self.samples.count }
                 }
             }
     }
@@ -545,31 +602,8 @@ private struct SpeakButton: View {
     }
 }
 
-/// Whoever likes it finds its maker here. Hidden during a call and beside a problem.
-private struct MakerPills: View {
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { pills }
-            VStack(alignment: .leading, spacing: 0) { pills }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-    }
-    @ViewBuilder private var pills: some View {
-        Link(destination: Maker.x) { pill("Follow me on X") { Image(.xLogo).resizable().frame(width: 12, height: 12) } }.accessibilityIdentifier("flight.x")
-        Link(destination: Maker.coffee) { pill("Buy me a coffee") { Image(systemName: "cup.and.saucer.fill").font(.system(size: 13)) } }.accessibilityIdentifier("flight.coffee")
-    }
-    private func pill(_ words: LocalizedStringKey, @ViewBuilder icon: () -> some View) -> some View {
-        HStack(spacing: 7) {
-            icon().accessibilityHidden(true)
-            Text(words).font(.subheadline.weight(.medium)).lineLimit(1)
-        }
-        .foregroundStyle(FlightPalette.ink)
-        .padding(.horizontal, 14).frame(minHeight: 34).background(FlightPalette.soft, in: Capsule())
-        .frame(minHeight: 44).contentShape(Rectangle())
-    }
-}
 enum Maker {
     static let x = URL(string: "https://x.com/pallavmac")!
     static let coffee = URL(string: "https://buymeacoffee.com/pallavag")!
-    static let site = URL(string: "https://skydiveios.com")!
+    static let site = URL(string: "https://github.com/wild-builder/mobile-dive")!
 }

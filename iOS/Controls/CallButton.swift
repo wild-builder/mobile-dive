@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive.
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -25,9 +26,18 @@ struct CallButton: ControlWidget {
                 case .stopping: Label("Ending Call…", systemImage: "hourglass")
                 }
             }
-            .tint(phase == .stopping ? .orange : phase == .live ? .red : .cyan)
+            .tint(tint(for: phase))
         }
-        .displayName("Mobile Dive")
-        .description("Start or end a Mobile Dive call.")
+        .displayName("SoriDive")
+        .description("Start or end a SoriDive call.")
+    }
+
+    private func tint(for phase: CallControl) -> Color {
+        switch phase {
+        case .idle: SoriTheme.accent
+        case .starting: .teal
+        case .live: .red
+        case .stopping: .orange
+        }
     }
 }

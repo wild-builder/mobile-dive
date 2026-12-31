@@ -86,6 +86,9 @@ import AVFAudio
     /// A requested switch changes the app in front once, a moment later.
     private var arriving=0.0
     private var tapped=0.0
+    // SoriDive reads the existing states for its call status view.
+    var controlsPaused: Bool { phase == .live && recovery.paused }
+    var rejoiningCall: Bool { phase == .live && lineUp == .infinity }
     private var recovery=ControlRecovery()
     private var recoveryCount=0
     private var retiredReads=[String:Int]()

@@ -41,7 +41,7 @@ private struct TouchPad: UIViewRepresentable {
         let view = FlightTarget()
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "Local touch target"
+        view.accessibilityLabel = String(localized: "Local touch target")
         view.accessibilityTraits = .image
         view.model = model
         model.target = view
@@ -49,7 +49,7 @@ private struct TouchPad: UIViewRepresentable {
     }
     func updateUIView(_ view: FlightTarget, context: Context) {
         model.target = view
-        view.accessibilityValue = model.hit ? "Touch received" : "Waiting"
+        view.accessibilityValue = SoriBrand.localized(model.hit ? "Touch received" : "Waiting")
     }
 }
 
@@ -60,8 +60,8 @@ struct FlightView: View {
     private var fault: FlightFault? { model.busy || model.pairing ? nil : model.fault }
     private var action: some View {
         Button(
-            model.repairSuggested || model.fault?.fix == .pair
-                ? "Pair again" : model.paired ? "Test one tap" : "Pair this iPhone"
+            SoriBrand.localized(model.repairSuggested || model.fault?.fix == .pair
+                ? "Pair again" : model.paired ? "Test one tap" : "Pair this iPhone")
         ) {
             if model.paired && !model.repairSuggested && model.fault?.fix != .pair { model.test() } else { model.pair() }
         }.buttonStyle(FlightButton())
@@ -73,9 +73,9 @@ struct FlightView: View {
             VStack(spacing: 8) {
                 ScrollView {
                     FlightTitle(
-                        title: model.title.isEmpty ? (model.paired ? "Hands off" : "Pair this iPhone") : model.title,
-                        words: model.info.isEmpty
-                            ? (model.paired ? "Mobile Dive taps the circle below by itself." : "Pair first, then try one tap here.") : model.info
+                        title: fault.map(SoriFault.title) ?? SoriBrand.localized(model.title.isEmpty ? (model.paired ? "Hands off" : "Pair this iPhone") : model.title),
+                        words: fault.map(SoriFault.message) ?? SoriBrand.localized(model.info.isEmpty
+                            ? (model.paired ? "Mobile Dive taps the circle below by itself." : "Pair first, then try one tap here.") : model.info)
                     )
                     .padding(.top, 14).frame(maxWidth: 480).frame(maxWidth: .infinity)
                 }
@@ -113,7 +113,7 @@ struct FlightView: View {
                     }
                     .frame(maxWidth: 480)
                     if fault == nil, !model.busy, !model.pairing {
-                        Text(model.paired ? "Uses a local VPN, which may disconnect yours." : "The pairing stays on this iPhone.")
+                        Text(SoriBrand.localized(model.paired ? "Uses a local VPN, which may disconnect yours." : "The pairing stays on this iPhone."))
                             .font(.footnote).foregroundStyle(FlightPalette.detail).fixedSize(horizontal: false, vertical: true)
                     }
                 }

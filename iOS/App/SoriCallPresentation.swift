@@ -1,0 +1,80 @@
+// SoriDive · Wild Builder
+import SwiftUI
+
+/// A read-only projection. Neither animations nor navigation initiate a call.
+struct SoriCallPresentation {
+    let mood: SoriWave.Mood
+    let headline: String
+    let detail: String
+    let symbol: String?
+
+    @MainActor init(_ model: FlightLive, setup: FlightModel, micDenied: Bool) {
+        let t = SoriBrand.text
+        let l = SoriBrand.localized
+        var icon: String?
+        var state = SoriWave.Mood.idle
+        let title: String
+        var body = ""
+        if setup.pairing || setup.busy {
+            title = l(setup.title)
+            body = l(setup.info)
+            state = .connecting
+        } else if model.signingIn {
+            title = t("로그인을 마쳐 주세요", "Finish signing in")
+            body = t("브라우저에서 승인한 뒤 이곳으로 돌아오세요.", "Approve in the browser, then come back here.")
+            state = .connecting
+        } else {
+            switch model.phase {
+            case .idle:
+                if let fault = model.fault {
+                    title = SoriFault.title(fault)
+                    body = SoriFault.message(fault)
+                } else if micDenied {
+                    title = t("마이크 접근을 허용해 주세요", "Turn on the microphone")
+                    body = t("설정에서 마이크를 켜야 음성으로 부탁할 수 있어요.", "Enable microphone access in Settings to speak.")
+                    icon = "mic.slash"
+                } else if model.checked {
+                    title = t("기기 연결을 확인했어요", "Connection works")
+                    body = t("이제 이 iPhone을 제어할 수 있어요. 연결 테스트가 끝났어요.", "This iPhone can be controlled. The connection test has ended.")
+                    icon = "checkmark"
+                } else {
+                    title = t("무엇을 도와드릴까요?", "Ready when you are")
+                }
+            case .waking, .connecting, .testing:
+                state = .connecting
+                title = model.checking || model.phase == .testing
+                    ? t("iPhone을 확인하고 있어요", "Checking your iPhone")
+                    : t("연결을 준비하고 있어요", "Getting ready")
+                body = model.status.isEmpty ? t("이 화면에서 잠시 기다려 주세요.", "Keep SoriDive open.") : l(model.status)
+            case .sharing:
+                state = .sharing
+                title = t("화면 공유를 승인해 주세요", "Share your screen")
+            case .live:
+                state = .connected
+                if model.ask != nil {
+                    state = .question
+                    icon = "hand.raised.fill"
+                    title = t("이 작업을 허용할까요?", "Allow this step?")
+                } else if model.rejoiningCall || model.controlsPaused {
+                    state = .recovering
+                    icon = "arrow.triangle.2.circlepath"
+                    title = model.rejoiningCall ? t("통화를 다시 연결하고 있어요", "Reconnecting the call")
+                        : t("기기 제어를 다시 연결하고 있어요", "Reconnecting controls")
+                    body = t("제어가 멈춰도 화면과 음성 공유는 계속될 수 있어요.", "Screen and microphone sharing can continue while controls are paused.")
+                } else {
+                    // Returning to the app pauses remote input. Never claim the
+                    // service is listening merely because a call is connected.
+                    title = t("통화가 연결됐어요", "Call connected")
+                    body = t("다른 앱에서 말씀하세요.\n여기서는 글로 답할 수 있어요.", "Switch to another app to speak. You can reply here by text.")
+                }
+            case .stopping:
+                state = .ending
+                title = model.status.isEmpty ? t("통화를 종료하고 있어요", "Ending the call") : l(model.status)
+            }
+        }
+        mood = state
+        headline = title
+        detail = body
+        symbol = icon
+    }
+}

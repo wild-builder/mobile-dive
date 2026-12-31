@@ -58,7 +58,7 @@ def check(archive):
         purpose = plist(ko / "InfoPlist.strings")
         assert purpose["CFBundleDisplayName"] == korean
         if path == base:
-            assert info.get("UIUserInterfaceStyle") == "Light"
+            assert info.get("UIUserInterfaceStyle") in (None, "Automatic")
             assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon"
             assert info["NSSupportsLiveActivities"]
             assert set(info["UIBackgroundModes"]) == {"audio", "screen-capture"}
@@ -66,8 +66,18 @@ def check(archive):
             for key in ["NSLocalNetworkUsageDescription", "NSCameraUsageDescription"]:
                 assert purpose[key]
             assert not (path / "SoriDiveCellular.dat").exists()
+            assert (ko / "AppShortcuts.strings").is_file()
+            assert (path / "KeyboardLayouts.json").is_file()
+            assert not any(name in binary for name in (
+                b"KoreanEntry", b"KoreanGrid", b"KoreanTyping", b"KoreanKeys",
+                b"KoreanLatin", b"CellularShortcut", b"settings.korean", b"help.korean",
+            ))
         if suffix != ".route":
             assert (path / "Assets.car").is_file()
+            strings = plist(ko / "Localizable.strings")
+            assert strings["Start a Call"] == "통화 시작" and strings["Stop Call"] == "통화 종료"
+            assert strings["Keyboard"] == "키보드" and strings["On-screen keyboard"] == "화면 키보드"
+            assert "Automatic Korean input" not in strings and "Korean input" not in strings
     print(f"PASS SoriDive {version} ({build}) · app, controls, local route, Korean copy and icons")
     print("Resource checks only. Signature and provisioning checks are separate.")
 

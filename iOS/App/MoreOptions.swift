@@ -37,7 +37,7 @@ private struct LocalOffer: View {
     private let mind = PhoneMind.shared
     var body: some View {
         ChoicePage(title: "Local") {
-            FlightTitle(title: "An AI that stays on your iPhone", words: "Free, without an account. Experimental.")
+            FlightTitle(title: String(localized: "An AI that stays on your iPhone"), words: String(localized: "Free, without an account. Experimental."))
             FlightSection {
                 FlightRow(title: "Good at", note: "Short requests that name what’s on screen, like “Go to Night Shift.”", icon: "checkmark")
                 FlightRow(title: "Not so good at", note: "Bigger tasks. It’s slower and can lose its way.", icon: "tortoise")
@@ -45,7 +45,7 @@ private struct LocalOffer: View {
                 FlightRow(title: "What is shared", note: "Nothing. Your screen and voice stay here.", icon: "lock")
             }
         } bottom: {
-            Button(mind.state == .ready ? "Use it" : PhoneMind.here ? "Set up" : "Download") {
+            Button(mind.state == .ready ? String(localized: "Use it") : PhoneMind.here ? String(localized: "Set up") : String(localized: "Download")) {
                 if mind.state != .ready { mind.prepare() }
                 start()
             }
@@ -62,9 +62,9 @@ private struct Comparison: View {
         var id: String { name }
     }
     private static let ways = [
-        Way(name: "ChatGPT", accuracy: 4, speed: 4, cost: "Part of your plan", sees: "OpenAI", limit: "Not in every plan or region"),
-        Way(name: "Local", accuracy: 2, speed: 2, cost: "Free", sees: "No one", limit: "Gets lost in bigger tasks"),
-        Way(name: "OpenRouter", accuracy: 3, speed: 3, cost: "About 7¢ a request", sees: "The model’s maker", limit: "Costs add up"),
+        Way(name: String(localized: "ChatGPT"), accuracy: 4, speed: 4, cost: String(localized: "Part of your plan"), sees: String(localized: "OpenAI"), limit: String(localized: "Not in every plan or region")),
+        Way(name: String(localized: "Local"), accuracy: 2, speed: 2, cost: String(localized: "Free"), sees: String(localized: "No one"), limit: String(localized: "Gets lost in bigger tasks")),
+        Way(name: String(localized: "OpenRouter"), accuracy: 3, speed: 3, cost: String(localized: "Pay per use"), sees: String(localized: "The model’s maker"), limit: String(localized: "Costs add up")),
     ]
     @Environment(\.dynamicTypeSize) private var type
 
@@ -100,8 +100,8 @@ private struct Comparison: View {
         var words: KeyPath<Way, String>?
     }
     private static let facts = [
-        Fact(title: "Accuracy", bars: \.accuracy), Fact(title: "Speed", bars: \.speed), Fact(title: "Cost", words: \.cost),
-        Fact(title: "Sees your screen", words: \.sees), Fact(title: "Limits", words: \.limit),
+        Fact(title: String(localized: "Accuracy"), bars: \.accuracy), Fact(title: String(localized: "Speed"), bars: \.speed), Fact(title: String(localized: "Cost"), words: \.cost),
+        Fact(title: String(localized: "Sees your screen"), words: \.sees), Fact(title: String(localized: "Limits"), words: \.limit),
     ]
     private func label(_ words: String) -> some View { Text(words).font(.caption).foregroundStyle(FlightPalette.detail) }
     private func line(@ViewBuilder _ content: @escaping (Way) -> some View) -> some View { columns(content).padding(.vertical, 14) }
@@ -115,7 +115,7 @@ private struct Comparison: View {
         if let bars = fact.bars {
             HStack(spacing: 3) {
                 ForEach(1...4, id: \.self) { step in
-                    Capsule().fill(step <= way[keyPath: bars] ? FlightPalette.ink : FlightPalette.line).frame(width: 15, height: 5)
+                    Capsule().fill(step <= way[keyPath: bars] ? FlightPalette.accent : FlightPalette.line).frame(width: 15, height: 5)
                 }
             }
             .frame(minHeight: 14)

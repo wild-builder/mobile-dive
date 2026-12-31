@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|recovering|redialing|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -34,8 +34,8 @@ cp iOS/App/{App,Brain,OnPhonePage,RouterSetup,RouterModels,YourAIPage,AdvancedPa
 cp iOS/App/{CallControl.swift,CallStage.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
-cp iOS/App/{SoriSharing.swift,SoriSharingNotice.swift,SoriPrivacy.json} "$d/App/"
-cp -R iOS/App/Assets.xcassets "$d/App/"
+cp -R iOS/App/Assets.xcassets iOS/App/AppIcon.icon "$d/App/"
+cp iOS/App/Sori*.swift iOS/App/SoriPrivacy.json iOS/App/Localizable.xcstrings "$d/App/"
 python3 - "$d" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1])
@@ -67,7 +67,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.divelab.uitest.flight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Light
+        INFOPLIST_KEY_CFBundleDisplayName: SoriDive
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
   Checks:
     type: bundle.ui-testing
@@ -123,6 +123,7 @@ else
         xcrun simctl bootstatus "$1" >"boot-$1.log"
         xcrun simctl status_bar "$1" override --time '9:41' --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 >status.log 2>&1 || true
+        xcrun simctl ui "$1" appearance "${FLIGHT_SIM_STYLE:-light}"
         if [[ -n "${FLIGHT_SIM_TEXT:-}" ]]; then
             xcrun simctl ui "$1" content_size "$FLIGHT_SIM_TEXT"
         fi
@@ -163,7 +164,7 @@ if [[ "$mode" == preview ]]; then
             open-*) args=(--test-paired --test-signed-in --test-open "${state#open-}") ;;
             *) args+=(--test-paired --test-signed-in) ;;
         esac
-        xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
+        xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight -AppleLanguages "(${FLIGHT_LANGUAGE:-en})" -AppleLocale "${FLIGHT_LOCALE:-en_US}" "${args[@]}" >>launch.log
         sleep "${FLIGHT_PREVIEW_PAUSE:-2}"
         xcrun simctl io "$sim" screenshot "$d/screenshots/$state.png" > /dev/null
         test -s "$d/screenshots/$state.png"
@@ -219,7 +220,7 @@ for p in sorted(Path('.').glob('att-*')):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help connect options local openrouter asking question settings tap target fault report reconnect ready sharing; do
+for state in guest help connect options local openrouter asking question settings tap target fault report reconnect ready sharing korean-ready korean-keyboard sharing-consent sharing-policy; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test-*.log >results.txt
