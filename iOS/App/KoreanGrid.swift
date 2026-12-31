@@ -11,6 +11,7 @@ struct KoreanGrid: Sendable {
     var digits=false
     var symbols=false
     var letters:CGPoint?=nil
+    // Also true on the Korean Shift layer (ㅃ, ㅉ, ㄸ, ㄲ, ㅆ, ㅒ, ㅖ).
     var uppercase=false
     var qwerty=false
     static let rows=["qwertyuiop","asdfghjkl","zxcvbnm"]
@@ -100,6 +101,8 @@ struct KoreanGrid: Sendable {
             let latin=m.w>11 && m.h>9 && i.w<7 && i.h>10 && glyph(180,a).count>18 && glyph(43,b).count>25
             let capital=KoreanLatin.uppercase(glyph,a,b,c)
             guard ko || latin || capital else {continue}
+            let arrow = glyph(30,c)
+            let shifted = ko && arrow.w >= 15 && arrow.h >= 13 && (153...290).contains(arrow.count)
             let globeY=b+Int(3*step)
             var globe:CGPoint?
             if globeY+15<h {
@@ -109,7 +112,7 @@ struct KoreanGrid: Sendable {
                 }
             }
             return Self(korean:ko,top:Double(a)/Double(h),pitch:step/Double(h),globe:globe,
-                        uppercase:capital,qwerty:capital || (latin && KoreanLatin.lowercase(glyph,a,b,c)))
+                        uppercase:capital || shifted,qwerty:capital || (latin && KoreanLatin.lowercase(glyph,a,b,c)))
         }
         return nil
     }
@@ -126,6 +129,7 @@ struct KoreanGrid: Sendable {
         let symbols:Bool
         let changesLayer:Bool
         var shift=false
+        var shifted=false
         var insertsText:Bool { !changesLayer && !shift }
         // Dispatch through the separately verified English keyboard, never
         // through a Hangul position (the same letter may stand for a jamo).
@@ -165,6 +169,7 @@ struct KoreanGrid: Sendable {
             if key.isUppercase {add(0.074,2,shift:true)}
             let x=0.5+(Double(index)-Double(Self.rows[row].count-1)/2)*0.098
             add(x,row)
+            points[points.count-1].shifted = key.isUppercase
         }
         if numeric {add(0.074,3,switching:true)}
         return points

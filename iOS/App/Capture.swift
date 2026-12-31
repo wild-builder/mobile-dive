@@ -38,10 +38,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var sink: ((Data) -> Void)?
     private var current: CGImage?
     private var videoAt = 0.0
-    // A display event attesting unchanged pixels is not a new capture.
-    private var stillAt = 0.0
-    private var checkingAfter: Double?
-    private var allowStill = false
     private var audioAt = 0.0
     private var peak: Float = 0
     private var changed: (@Sendable () -> Void)?
@@ -61,7 +57,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var pending: (CVPixelBuffer, TimeInterval, Shape)?
     /// The newest frame, kept on a phone that folds. The fold may be noticed
     /// after it arrived, and a still screen sends no other.
-    private var newest: (CVPixelBuffer, TimeInterval, Shape)?
+    private var newest: (CVPixelBuffer, Shape)?
     private var scheduled = false
     private var nextRender = 0.0
     private let renderer = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
@@ -76,41 +72,14 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var pose: ScreenPose? { lock.withLock { shown } }
     /// The phone was folded, opened or turned. Read the newest frame again.
     func follow(_ pose: ScreenPose) {
-        lock.withLock { shown = pose; stillAt = 0; checkingAfter = nil }
+        lock.withLock { shown = pose }
         videoQueue.async { [self] in
-            guard let newest else { return }
-            pending = newest
+            guard let (pixels, shape) = newest else { return }
+            pending = (pixels, now, shape)
             render()
         }
     }
 
-    /// Read the timestamp and its pixels under the same lock.
-    var snapshot: (image: CGImage, at: Double, still: Double)? {
-        lock.withLock { current.map { ($0, videoAt, stillAt) } }
-    }
-    func checkDisplay(after cutoff: Double, allowStill: Bool) {
-        lock.withLock {
-            stillAt = 0
-            self.allowStill = allowStill && current != nil
-            checkingAfter = sink != nil && videoAt <= cutoff ? cutoff : nil
-        }
-    }
-    func waiting(for cutoff: Double) -> Bool {
-        lock.withLock { sink != nil && current != nil && checkingAfter == cutoff }
-    }
-    // Called only on videoQueue. Timers, render completion and duplicate
-    // WebRTC sends cannot vouch for what the display currently shows.
-    private func confirmStill(at event: Double) {
-        guard pending == nil else { return }
-        let change = lock.withLock { () -> (@Sendable () -> Void)? in
-            guard allowStill, let cutoff = checkingAfter, sink != nil, current != nil, videoAt > 0,
-                  event > cutoff, event > videoAt, event <= now else { return nil }
-            stillAt = event
-            checkingAfter = nil
-            return changed
-        }
-        change?()
-    }
     var latestFrame: CGImage? { lock.withLock { current } }
     var lastFrameAt: Double { lock.withLock { videoAt } }
     var lastAudioAt: Double { lock.withLock { audioAt } }
@@ -153,8 +122,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             firstTracks?.finish()
             firstTracks = nil
             current = nil
-            stillAt = 0
-            checkingAfter = nil
             videoAt = 0
             audioAt = 0
             peak = 0
@@ -177,11 +144,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                diagnostic: diagnostic)
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard live else { return }
-        guard sample.isValid else {
-            if type == .screen { discardDisplay() }
-            return
-        }
+        guard live, sample.isValid else { return }
         switch type {
         case .microphone:
             guard sample.dataReadiness == .ready else { return }
@@ -200,91 +163,33 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 finish("The microphone format changed. Check the input and try again.")
             }
         case .screen:
-            receiveFrame(sample, stream: stream)
+            receiveFrame(sample)
         default:
             break
         }
     }
 
-    // A brief second output requests a sample on the same approved stream.
-    // It cannot replace the primary output or restart sharing or audio.
-    final class Probe: NSObject, SCStreamOutput {
-        weak var media: PhoneMedia?
-        let cutoff: Double
-        init(_ media: PhoneMedia, after cutoff: Double) {
-            self.media = media
-            self.cutoff = cutoff
-        }
-        func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-            guard type == .screen, sample.isValid, let media, media.waiting(for: cutoff) else { return }
-            media.receiveFrame(sample, stream: stream, probe: cutoff)
-        }
-    }
-
-    // Called on videoQueue for interruptions and unreadable changed samples.
-    private func discardDisplay() {
-        pending = nil
-        newest = nil
-        lock.withLock {
-            current = nil
-            videoAt = 0
-            stillAt = 0
-            allowStill = false
-        }
-    }
-
-    private func receiveFrame(_ sample: CMSampleBuffer, stream: SCStream, probe: Double? = nil) {
+    private func receiveFrame(_ sample: CMSampleBuffer) {
         let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                     as? [[SCStreamFrameInfo: Any]])?.first
-        // Match the session's uptime clock. A callback queued before recovery
-        // must not become proof just because its queue was slow.
-        let received = now
-        var event = 0.0
-        if let ticks = (info?[.displayTime] as? NSNumber)?.uint64Value, ticks > 0 {
-            event = CMClockMakeHostTimeFromSystemUnits(ticks).seconds
-        }
-        if !(event > 0 && event <= received), let clock = stream.synchronizationClock,
-           sample.presentationTimeStamp.isNumeric {
-            event = CMSyncConvertTime(sample.presentationTimeStamp, from: clock, to: CMClockGetHostTimeClock()).seconds
-        }
-        let status = (info?[.status] as? NSNumber).flatMap { SCFrameStatus(rawValue: $0.intValue) }
-        if let probe {
-            // Only the original, continuous output may attest an unchanged display.
-            guard event > probe, event <= received, let status, status != .idle else { return }
-        }
-        if let status {
+        if let value = info?[.status] as? NSNumber, let status = SCFrameStatus(rawValue: value.intValue) {
             switch status {
-            case .idle: confirmStill(at: event); return
+            case .idle: return
             case .stopped: finish(nil); return
             case .blank, .suspended:
-                discardDisplay()
+                pending = nil
+                newest = nil
+                lock.withLock { current = nil; videoAt = 0 }
                 return
-            case .complete, .started: break
-            @unknown default: discardDisplay(); return
+            default: break
             }
         }
-        guard sample.dataReadiness == .ready, let pixels = sample.imageBuffer else {
-            if probe == nil { discardDisplay() }
-            return
-        }
-        if !(event > 0 && event <= received) {
-            // Some streams omit timing during startup. Keep their original
-            // callback clock for ordinary rendering, never as recovery proof.
-            guard lock.withLock({ checkingAfter == nil && stillAt == 0 }) else {
-                discardDisplay()
-                return
-            }
-            event = received
-        }
-        // The primary and temporary output share videoQueue and may deliver
-        // the same frame twice or in reverse order.
-        guard event > (pending?.1 ?? lastFrameAt) else { return }
-        lock.withLock { stillAt = 0 }
+        guard sample.dataReadiness == .ready, let pixels = sample.imageBuffer else { return }
         let orientation = (info?[.videoOrientation] as? NSNumber)?.uint32Value
         var shape = Shape()
         if pose?.folds == true {
             shape = Self.shape(info, orientation: orientation)
-            newest = (pixels, event, shape)
+            newest = (pixels, shape)
         } else {
             guard CVPixelBufferGetHeight(pixels) > CVPixelBufferGetWidth(pixels),
                   orientation == nil || orientation == CGImagePropertyOrientation.up.rawValue else {
@@ -292,14 +197,14 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 return
             }
         }
-        pending = (pixels, event, shape)
+        let t = now
+        pending = (pixels, t, shape)
         guard !scheduled else { return }
-        let delay = nextRender - now
-        if delay <= 0 {
+        if t >= nextRender {
             render()
         } else {
             scheduled = true
-            videoQueue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.render() }
+            videoQueue.asyncAfter(deadline: .now() + (nextRender - t)) { [weak self] in self?.render() }
         }
     }
 
@@ -374,8 +279,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             guard sink != nil else { return nil }
             current = output
             videoAt = when
-            stillAt = 0
-            if let cutoff = checkingAfter, when > cutoff { checkingAfter = nil }
             if audioAt > 0 { firstTracks?.yield(()) }
             return changed
         }
@@ -394,24 +297,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var onPicker: (() -> Void)?
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
-    var snapshot: (image: CGImage, at: Double, still: Double)? { media?.snapshot }
-    private var probeTask: Task<Void, Never>?
-    func requestDisplayCheck(after cutoff: Double, allowStill: Bool) {
-        probeTask?.cancel()
-        guard stage == .live, let media, let capture, capture.isCapturing else { return }
-        media.checkDisplay(after: cutoff, allowStill: allowStill)
-        probeTask = Task { @MainActor [weak self, weak capture, weak media] in
-            // Usually the normal output reports a new frame or idle first.
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-            guard !Task.isCancelled, let capture, let media, self?.capture === capture, capture.isCapturing,
-                  UIApplication.shared.isProtectedDataAvailable, media.waiting(for: cutoff) else { return }
-            let probe = PhoneMedia.Probe(media, after: cutoff)
-            do { try capture.addStreamOutput(probe, type: .screen, sampleHandlerQueue: media.videoQueue) }
-            catch { return } // Keep the original output and its freshness requirement.
-            defer { try? capture.removeStreamOutput(probe, type: .screen) }
-            try? await Task.sleep(for: .milliseconds(650))
-        }
-    }
     var latestFrame: CGImage? { media?.latestFrame }
     var lastFrameAt: TimeInterval { media?.lastFrameAt ?? 0 }
     var lastAudioAt: TimeInterval { media?.lastAudioAt ?? 0 }
@@ -490,7 +375,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             }
             guard let self, stage == .permission else { return }
             guard granted else {
-                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? SoriBrand.name
+                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mobile Dive"
                 end("Allow Microphone in Settings → Apps → \(name).")
                 return
             }
@@ -707,8 +592,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         onApproval = nil
         onEnd = nil
         onReady = nil
-        probeTask?.cancel()
-        probeTask = nil
         lastFrame = media?.note
         media?.invalidate()
         media = nil
@@ -747,8 +630,6 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     func startApprovedCapture() async {}
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
-    let snapshot: (image: CGImage, at: Double, still: Double)? = nil
-    func requestDisplayCheck(after cutoff: Double, allowStill: Bool) {}
     let latestFrame: CGImage? = nil
     let lastFrameAt: TimeInterval = 0
     let lastAudioAt: TimeInterval = 0

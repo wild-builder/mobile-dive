@@ -1,4 +1,3 @@
-// Modified by Wild Builder for Korean input and its regression tests.
 #include "Pair.h"
 #include <stdbool.h>
 #include <stdint.h>

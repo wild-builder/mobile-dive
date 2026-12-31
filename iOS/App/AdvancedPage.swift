@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive presentation and localization.
 import SwiftUI
 
 /// Any model by name, and the settings sent with it. Everything left alone

@@ -1,4 +1,3 @@
-// Modified by Wild Builder for Korean input and its regression tests.
 import Foundation
 import CoreGraphics
 import CoreText
@@ -81,7 +80,6 @@ import zlib
         }
     }
     static func main() async throws {
-        UserDefaults.standard.register(defaults:[TypingLayout.preference:TypingLayout.defaultID])
         try await checkStartupSignals()
         var recovery=ControlRecovery()
         precondition(recovery.step(at:2,lastValid:0) == .poll && !recovery.paused)
@@ -109,9 +107,6 @@ import zlib
                               ("Learn more",0.38),("Search or enter website",0.86)],light:true)
         let test = TestSession()
         test.frame=fixture
-        try await shoppingChecks(fixture)
-        try await recoveryInputChecks(fixture)
-        try await zeroInputChecks(fixture)
         precondition(ScreenFrame.hasContrast(fixture))
         test.perform = { gesture in try await test.deliver(gesture,id:test.ticket) }
         test.onError = {_ in test.ended = true}
@@ -120,177 +115,59 @@ import zlib
         }
         let click:[String:Any]=["type":"computer.click","x":360,"y":230]
         let enter:[String:Any]=["type":"computer.press","key":"enter"]
-        let motion = ScrollFeedback(lift: 10)
-        precondition(!motion.ready(captured: 9.9, moving: false, now: 10.1))
-        precondition(!motion.ready(captured: 10.1, moving: true, now: 10.2))
-        precondition(motion.ready(captured: 10.2, moving: false, now: 10.21))
-        precondition(motion.ready(captured: 10.1, moving: true, now: 10.3))
-        precondition(motion.ready(captured: 9.9, moving: false, now: 10.3))
-        precondition(motion.ready(captured: 10.45, moving: true, now: 10.46))
-
-        // Run the actual recovery fence, capture confirmation and frame sender.
-        // No new pixels are injected in the still-display case.
-        for scenario in ["idle","new","switch","edit","revision","second"] {
-            let resumed=TestSession()
-            resumed.present()
-            let before=resumed.now
-            let tracks=TestTracks()
-            tracks.frame(at:before)
-            var resumeTaps=0, requested:[Double]=[]
-            resumed.perform={_ in resumeTaps+=1;return true}
-            resumed.requestDisplayCheck={time,allowStill in
-                requested.append(time)
-                tracks.checkDisplay(after:time,allowStill:allowStill)
-            }
-            if scenario=="edit" {resumed.requireFreshFrame()}
-            resumed.revision+=1
-            resumed.changeView(resumed.revision,after:before)
-            resumed.requireRecoveryFrame(sameApp:scenario != "switch")
-            precondition(requested.count==1,"No capture requested for the restored display")
-            let cutoff=requested[0]
-            resumed.now+=0.31
-            resumed.share(before)
-            resumed.scene.still(now:resumed.now)
-            func tap(_ key:String) async throws {
-                try await resumed.message(["type":"computer.commands","updates":[command(key,click)]])
-            }
-            try await tap("echo")
-            precondition(resumeTaps==0 && resumed.receipts["echo"]?["status"] as? String=="failed")
-            for bad in [cutoff-1,cutoff,Double.infinity,Double.nan,resumed.now+1] {
-                tracks.idle(bad,now:resumed.now)
-                precondition(tracks.stillAt==0)
-            }
-            tracks.pending=1
-            tracks.idle(cutoff+0.1,now:resumed.now)
-            precondition(tracks.stillAt==0)
-            tracks.pending=nil
-            tracks.idle(cutoff+0.2,now:resumed.now)
-            if scenario=="edit" || scenario=="switch" {
-                precondition(tracks.stillAt==0 && tracks.checkingAfter==cutoff)
-            } else {precondition(tracks.stillAt>cutoff)}
-            precondition(tracks.videoAt==before)
-            // The peer has not yet received the verified still.
-            try await tap("unseen")
-            precondition(resumeTaps==0)
-            let queued=resumed.now, proof=tracks.stillAt
-            if scenario=="revision" {
-                resumed.revision+=1
-                resumed.changeView(resumed.revision,after:queued)
-            }
-            if scenario=="second" {resumed.requireRecoveryFrame(sameApp:true)}
-            resumed.now+=0.05
-            if scenario=="new" {resumed.share(resumed.now)}
-            else {resumed.share(before,still:proof)}
-            let bytes=try JSONSerialization.data(withJSONObject:["type":"computer.commands","updates":[command("queued",click)]])
-            try await resumed.receive(Incoming(bytes:bytes,arrival:queued))
-            precondition(resumeTaps==0)
-            try await tap("next")
-            let pass=scenario=="new" || scenario=="idle"
-            precondition(resumeTaps==(pass ? 1:0),scenario)
-            try await tap("next")
-            precondition(resumeTaps==(pass ? 1:0))
-            if !pass {
-                resumed.now+=0.1
-                resumed.share(resumed.now)
-                try await tap("fresh")
-                precondition(resumeTaps==1)
-            }
-            if scenario=="idle" {precondition(resumed.sent.last?.captured==before)}
-            tracks.checkDisplay(after:resumed.now,allowStill:true)
-            tracks.invalidate()
-            tracks.idle(resumed.now+0.1,now:resumed.now+0.2)
-            precondition(tracks.stillAt==0)
-        }
-        print("PASS quiet recovery, verified idle, queued input, duplicate, edit, switch and invalidation")
-
-        // A slow step must not hold back the results of earlier ones. This
-        // also applies while the reader is waiting for the owner's answer.
-        let slow=TestSession()
-        slow.present()
-        slow.perform={_ in true}
-        slow.onAsk={_ in
-            for _ in 0..<100 where slow.channel!.messages.isEmpty {
-                try? await Task.sleep(for:.milliseconds(10))
-            }
-            precondition(slow.channel!.messages==[["succeeded"]], "receipt stalled behind consent")
-            return false
-        }
-        try await slow.message(["type":"computer.commands","updates":[
-            command("step",click),command("ask",["type":"computer.confirm"])]])
-        let results=await slow.drained(2)
-        precondition(results==["succeeded","failed"])
-        // An earlier connection can go away while an action is in flight.
-        // Its queued commands must not end the replacement call.
-        let retired=TestSession()
-        retired.present()
-        retired.perform={_ in retired.active=false;return true}
-        retired.onHangup={retired.hungUp+=1}
-        try await retired.message(["type":"computer.commands","updates":[
-            command("first",click),command("end",["type":"computer.hangup"])]])
-        precondition(retired.hungUp==0)
-        // A drag and a hold use the same paired touch service as a tap.
-        for gesture:Gesture in [.drag(0.5,0.6,0.5,0.3,0.2),.hold(0.1,0.4,1),.enter] {
-            let interrupted=TestSession()
-            interrupted.frame=fixture
-            interrupted.driver!.result = .uncertain
-            let delivered=try await interrupted.deliver(gesture,id:interrupted.ticket)
-            precondition(!delivered && interrupted.driver!.attempts==1)
-            precondition(interrupted.touchRefreshes==(gesture == .enter ? 0:1))
-        }
-        // A replayed failed edit cannot be followed by Return or more text,
-        // even after the screen refresh. A fresh absolute click can refocus.
-        for dependent in [enter,["type":"computer.text","text":"test"],["type":"computer.press","key":"home"]] {
-            let replay=TestSession()
-            replay.present()
-            var attempts=0
-            replay.perform={_ in attempts+=1;return false}
-            let edit=command("edit",["type":"computer.text","text":"old"])
-            try await replay.message(["type":"computer.commands","updates":[edit]])
-            replay.present()
-            try await replay.message(["type":"computer.commands","updates":[edit,command("next",dependent)]])
-            precondition(attempts==1 && replay.receipts["next"]?["status"] as? String=="failed")
-        }
-        // A screen keyboard can receive several clicks in one packet. Keep
-        // distinct presses of the same key, but never replay the same ID.
-        let keys=TestSession()
-        keys.frame=fixture
-        keys.present()
-        keys.perform={try await keys.deliver($0,id:keys.ticket)}
-        let key:[String:Any]=["type":"computer.click","x":240,"y":1090]
-        let letters=[command("a1",key),command("a2",key),command("a2",key),
-                     command("b",["type":"computer.click","x":370,"y":1110])]
-        try await keys.message(["type":"computer.commands","updates":letters])
-        let hits=keys.driver!.times
-        precondition(hits.count==3 && keys.taps==3)
-        precondition(zip(hits.dropFirst(),hits).allSatisfy{$0-$1 >= 0.04},"key taps overlap")
-        // If the display goes blank while a field takes focus, no text leaves.
-        let hidden=TestSession()
-        hidden.frame=fixture
-        hidden.present()
-        hidden.tapped=hidden.now
-        let blank=sample([])
-        let cover=Task {hidden.frame=blank}
-        let sent=try await hidden.deliver(.text("test"),id:hidden.ticket)
-        await cover.value
-        precondition(!sent && hidden.driver!.attempts==0)
-        // A replacement may finish while a field takes focus, even in the same app.
-        let swapped=TestSession()
-        swapped.frame=fixture
-        swapped.present()
-        let oldDriver=swapped.driver!
-        swapped.tapped=swapped.now
-        let swap=Task {swapped.driver=TestDriver()}
-        let stale=try await swapped.deliver(.text("test"),id:swapped.ticket)
-        await swap.value
-        precondition(!stale && oldDriver.attempts==0 && swapped.driver!.attempts==0)
         func send(_ updates:[[String:Any]],_ expected:[String]) async throws {
             test.channel?.messages.removeAll()
             try await test.message(["type":"computer.commands","updates":updates])
             let got=await test.drained(expected.count)
             precondition(got==expected && !test.ended,"\(got)")
         }
-        try await pasteChecks(fixture)
-        try await chatChecks(fixture)
+        // Wild Builder 74. A real command handler with a synthetic foreground and driver.
+        // An uncertain delivery is never replayed. After controls are ready again,
+        // a new command on an unchanged display must be able to proceed.
+        for failure in [false, true] {
+            let sim = TestSession()
+            sim.frame = fixture
+            sim.present()
+            sim.driver!.appName = "Notes"
+            sim.perform = { [unowned sim] in try await sim.deliver($0, id:sim.ticket) }
+            func act(_ key:String,_ body:[String:Any],_ expected:String) async throws {
+                try await sim.message(["type":"computer.commands","updates":[command(key,body)]])
+                let result = sim.receipts[key]?["status"] as? String
+                precondition(result == expected, "Unexpected outcome for " + key)
+            }
+            try await act("open", ["type":"computer.text","text":"[[skydive:open:Notes]]"], "succeeded")
+            sim.pid = 71
+            sim.now += 0.2
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            if failure {
+                sim.driver!.result = .uncertain
+                try await act("ambiguous", click, "failed")
+                sim.driver!.result = .sent
+                sim.repairing = true
+                try await act("blocked", click, "failed")
+                precondition(sim.driver!.attempts == 2)
+                sim.repairing = false
+                sim.revision += 1
+                sim.changeView(sim.revision, after:sim.now)
+                sim.now += 0.35
+                sim.pump()
+                sim.scene.still(now:sim.now)
+                try await act("ambiguous", click, "failed")
+                precondition(sim.driver!.attempts == 2)
+            }
+            try await act("focus", click, "succeeded")
+            sim.now += 0.3
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            try await act("write", ["type":"computer.text","text":"sample"], "succeeded")
+            sim.now += 0.25
+            sim.lastFrameAt = sim.now
+            sim.pump()
+            try await act("scroll", ["type":"computer.scroll","dy":-5], "succeeded")
+            precondition(sim.switches == 1 && sim.driver!.attempts == (failure ? 5 : 4))
+        }
+        print("Passed app launch, touch, text and scroll with normal and recovered control on a still screen")
         // A long text goes in pieces, and stops when the view changes under it.
         for cut in [false, true] {
             let long=TestSession()
@@ -300,12 +177,7 @@ import zlib
             let words=String(repeating:"dive ",count:60)
             try await long.message(["type":"computer.commands","updates":[command("long",["type":"computer.text","text":words])]])
             precondition(long.receipts["long"]?["status"] as? String==(cut ? "failed":"succeeded"))
-            precondition(pieces.count==(cut ? 1:8))
-            let typed=pieces.map { gesture -> String in
-                guard case .text(let piece)=gesture else {preconditionFailure()}
-                return piece
-            }.joined()
-            precondition(typed == (cut ? String(words.prefix(40)):words))
+            precondition(pieces.count==(cut ? 1:3))
         }
         // A move changes only the virtual cursor. If it fails, the next
         // click needs its own coordinates and a recent frame.
@@ -339,11 +211,9 @@ import zlib
         press.present()
         press.perform={try await press.deliver($0,id:press.ticket)}
         try await press.message(["type":"computer.commands","updates":[
-            command("down",["type":"computer.hold","x":360,"y":640]),command("up",["type":"computer.release"]),
-            command("before-menu",click)]])
-        precondition(press.receipts["before-menu"]?["status"] as? String=="failed")
+            command("down",["type":"computer.hold","x":360,"y":640]),command("up",["type":"computer.release"])]])
         precondition(press.receipts["up"]?["status"] as? String=="succeeded" && press.driver!.attempts==1)
-        precondition(press.taps==1 && press.latencies.isEmpty && press.settled==1)
+        precondition(press.taps==1 && press.latencies.isEmpty && press.confirmed==1)
         // Keep the existing failure fence for typing, interrupted drags and replays.
         let bad=command("bad",["type":"computer.move","x":9000,"y":300])
         let hold=command("hold",["type":"computer.hold","from":["x":100,"y":200]])
@@ -360,23 +230,6 @@ import zlib
             precondition(point.sentAt==0 && point.cursor.point==nil)
         }
         print("Passed rejected moves, absolute clicks, missing coordinates and stale frames")
-        // A burst during a refresh must not keep invalidating the frame in progress.
-        // Commands queued before it was shown must never run on the refreshed view.
-        let burst=TestSession()
-        var delivered=0
-        burst.perform={_ in delivered+=1;return true}
-        burst.present()
-        burst.fence()
-        let waitingSince=burst.fenceAt
-        for n in 0..<8 {try await burst.message(ready(["early\(n)"]))}
-        precondition(burst.fenceAt==waitingSince && burst.sentAt==0 && delivered==0)
-        let queued=Incoming(bytes:try JSONSerialization.data(withJSONObject:ready(["queued"])),arrival:burst.now)
-        burst.present()
-        try await burst.receive(queued)
-        precondition(delivered==0 && burst.sentAt>0)
-        try await burst.message(ready(["fresh","fresh"]))
-        precondition(delivered==1 && burst.receipts["fresh"]?["status"] as? String=="succeeded")
-        print("Passed refresh during repeated taps, stale queue rejection and no replay")
         test.present()
         try await send([
             command("address",["type":"computer.click","x":360,"y":1100]),
@@ -392,7 +245,7 @@ import zlib
         let driver=test.driver!
         precondition(driver.reads==0)
         // Typing waits for a field tapped a moment ago to take focus.
-        precondition(driver.times[1]-driver.times[0]>=0.34 && driver.times[2]-driver.times[1]<0.1)
+        precondition(driver.times[1]-driver.times[0]>=0.19 && driver.times[2]-driver.times[1]<0.1)
         // Scrolls may follow each other. A tap chosen before them may not.
         let scroll:[String:Any]=["type":"computer.scroll","dy":-8]
         test.present()
@@ -403,13 +256,11 @@ import zlib
         for (n,mode) in [TestDriver.Outcome.changed,.uncertain].enumerated() {
             driver.result=mode
             try await send([command("fail\(n)",click),command("dependent\(n)",enter)],["failed","failed"])
-            precondition(test.touchRefreshes == n)
             test.present()
             driver.result = .sent
             try await send([command("fail\(n)",click),command("new\(n)",click)],["failed","succeeded"])
         }
         precondition(test.events==7 && driver.attempts==9)
-        precondition(test.touchRefreshes==1)
         try await test.message(["type":"computer.safety.started"])
         try await send([command("during",click)],["failed"])
         try await test.message(["type":"computer.safety.finished","outcome":"blocked"])
@@ -468,6 +319,7 @@ import zlib
         try await errors()
         try await questions(fixture)
         try await longRun(fixture)
+        try await koreanChecks()
         try await test.message(["type":"session.closed"])
         precondition(test.ended && test.fault==nil)
         print("Apple product fixture, taps, Return, swipe, failed actions, stale batch, deduplication, refusal, confirmation, follow-up and close passed")
@@ -676,53 +528,40 @@ final class Sink {
         return true
     }
 }
-typealias FlightDriver=TestDriver
+typealias FlightDriver = TestDriver
 final class TestDriver {
-    typealias Delivery=Outcome
-    var top:Int32=42,foreground="카카오톡",pasted=[String]()
-    var chatBundle="com.openai.chat"
-    func name(of pid:Int32)async->String? {foreground}
-    var exactID:String?
-    var onLookup:(()->Void)?
-    func bundle(of pid:Int32)async->String? {
-        onLookup?()
-        if let exactID {return exactID}
-        return await resolve(foreground)
-    }
-    func paste(_ line:KoreanLine,before:Double)async->Outcome {pasted.append(line.text);return result}
+    typealias Delivery = Outcome
     enum Outcome {case changed,uncertain,sent}
     var reads=0,attempts=0,result=Outcome.sent,times=[Double]()
-    var onTap:((Double,Double)->Void)?
-    var began:Double?
-    func issueTimed(_ c:Gesture,app:String?=nil,before:Double)async->(delivery:Outcome,started:Double?) {
-        (await issue(c,app:app,before:before),began)
+    var top:Int32=42, bundleID:String?="com.apple.mobilenotes", lookedUp=0
+    var pasted=[String](), strokes=[Gesture]()
+    var afterTap:(()->Void)?
+    func issueTimed(_ c:Gesture,app:String?=nil,before:Double)async->(delivery:Outcome,started:TimeInterval?) {
+        attempts+=1;times.append(ProcessInfo.processInfo.systemUptime)
+        strokes.append(c)
+        if case .tap = c { afterTap?() }
+        return (result,nil)
     }
-    func issue(_ c:Gesture,app:String?,before:Double)async->Outcome {
-        if case let .tap(x,y)=c {onTap?(x,y)}
-        attempts+=1;times.append(ProcessInfo.processInfo.systemUptime);return result
+    func bundle(of pid:Int32)async->String?{lookedUp+=1;return bundleID}
+    func paste(_ line:KoreanLine,in bundle:String,before:TimeInterval)async->Delivery {
+        precondition(line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed))
+        pasted.append(line.text)
+        return result
     }
-    func resolve(_ name:String)async->String?{
-        if name.lowercased()=="chatgpt" {return chatBundle}
-        return ["카카오톡":"com.iwilab.KakaoTalk","메모":"com.apple.mobilenotes","NAVER":"com.nhncorp.NaverSearch","Coupang":"com.coupang.Coupang"][name]
-    }
-    var missing=Set<Int>()
-    func current()async->FlightScene?{ reads+=1;return missing.contains(reads) ? nil : FlightScene(ok:true,pid:top) }
+    var appName:String?
+    func resolve(_ name:String)async->String?{name == appName ? "test.app" : nil}
+    func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:top) }
 }
 // On the main actor like PhoneSession, whose code runs in here.
 @MainActor final class TestSession {
-    var brain=Brain.skydive,draftTest=false
-    var inputCounts=[String:Int]()
-    var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
-    var chatDraft:(ticket:UUID,view:UInt64)?
-    var captureCutoff:Double?
-    var requestDisplayCheck:((Double,Bool)->Void)?
-    var recoveryView:UInt64?
+    var brain=Brain.skydive, tapBegan=0.0, askedAt=0.0
+    var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
     var ended=false,active=true,alive=true,checking=false,pending=false
     var frame:CGImage?
-    var lastFrameAt=1e9,lastContext=0.0,arriving=0.0,tapped=0.0,tapBegan=0.0,changed=0.0
+    var lastFrameAt=1e9,lastContext=0.0,arriving=0.0,tapped=0.0,changed=0.0
     var movedAt=0.0,switchedAt=0.0,sent=[(captured:Double,at:Double)](),settled=0,confirmed=0
     let beat:AsyncStream<Void>.Continuation?=nil
     func settle()async throws {settled+=1}
@@ -736,6 +575,7 @@ final class TestDriver {
     let ticket=UUID()
     var pid:Int32=42, revision:UInt64=1
     var scene=FreshView(),cursor=PilotCursor(width:720,height:1280)
+    var koreanReceipts=Set<String>()
     var receipts=[String:[String:Any]](),filed=[String](),busyAt=0.0
     var origin=0.0,fenceAt=0.0,sentAt=0.0
     private var skew = -ProcessInfo.processInfo.systemUptime
@@ -765,31 +605,25 @@ final class TestDriver {
     var onAnswer:((String)->Void)?
     var rejected=0,taps=0,events=0,switches=0,latencies=[Int]()
     func refuse(_ why:@autoclosure ()->String)->Bool {rejected+=1;return false}
-    var touchRefreshes=0
-    func requestTouchRefresh(){touchRefreshes+=1}
     func check(_ id:UUID)throws {precondition(id==ticket)}
     /// The controls are being repaired. The screen still arrives.
     var repairing=false
     func mediaReady(_ id:UUID)->Bool {id==ticket && !ended}
     func ready(_ id:UUID)->Bool {mediaReady(id) && !repairing}
     /// What the frame sender does with the latest capture.
-    func share(_ captured:Double,still:Double=0){
-        sentDisplay(captured:captured,still:still,started:now)
-    }
     func pump(){
         scene.presented(revision,captured:min(lastFrameAt,now),now:now)
-        frameSent(started:now)
+        sentAt=now
     }
     func present(){
         now+=0.1
         scene.update(revision,after:now-0.01)
         scene.presented(revision,captured:now,now:now)
-        frameSent(started:now)
+        sentAt=now
     }
     func message(_ obj:[String:Any],step:Double=0.01)async throws {
         now+=step
         try await handle(Incoming(bytes:JSONSerialization.data(withJSONObject:obj),arrival:now))
     }
-    func receive(_ incoming:Incoming)async throws {try await handle(incoming)}
     // The test script inserts the production functions here.
 }

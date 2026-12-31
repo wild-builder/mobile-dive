@@ -65,13 +65,26 @@ def check(archive):
             assert "OpenAI" in purpose["NSMicrophoneUsageDescription"]
             for key in ["NSLocalNetworkUsageDescription", "NSCameraUsageDescription"]:
                 assert purpose[key]
+            assert not (path / "SoriDiveCellular.dat").exists()
             assert (ko / "AppShortcuts.strings").is_file()
+            assert (path / "KeyboardLayouts.json").is_file()
+            # Build 78 was an unmodified keyboard comparison. The new keyboard
+            # must be bundled, including its independent clipboard permission.
+            assert all(name in binary for name in (
+                b"ko-2set", b"keyboard.korean.paste", b"sori.keyboard.korean.allowPaste.v1",
+                b"KoreanGrid", b"KoreanKeys", b"KoreanLine",
+            ))
+            assert not any(name in binary for name in (
+                b"CellularShortcut", b"settings.korean", b"help.korean",
+            ))
         if suffix != ".route":
             assert (path / "Assets.car").is_file()
             strings = plist(ko / "Localizable.strings")
             assert strings["Start a Call"] == "통화 시작" and strings["Stop Call"] == "통화 종료"
-            if path == base:
-                assert strings["Automatic Korean input"] == "한글 자동 입력"
+            assert strings["Keyboard"] == "키보드" and strings["On-screen keyboard"] == "화면 키보드"
+            assert strings["Korean · Standard 2-set"] == "한국어 · 표준 두벌식"
+            assert strings["Allow pasting for Korean text"] == "한글 붙여넣기 허용"
+            assert "Automatic Korean input" not in strings and "Korean input" not in strings
     print(f"PASS SoriDive {version} ({build}) · app, controls, local route, Korean copy and icons")
     print("Resource checks only. Signature and provisioning checks are separate.")
 

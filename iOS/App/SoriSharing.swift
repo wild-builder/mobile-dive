@@ -9,6 +9,8 @@ enum SoriSharing: Equatable {
     case routed(maker: String, model: String, speech: String, routing: String, extra: String)
 
     static let key = "sori.sharing.v1"
+    static let korean = Locale.preferredLanguages.first?.hasPrefix("ko") == true
+    static func text(_ ko: String, _ en: String) -> String { korean ? ko : en }
 
     @MainActor static func current(_ brain: Brain) -> Self {
         switch brain {

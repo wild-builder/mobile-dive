@@ -13,15 +13,15 @@ cleanup() { rm -r -- "$work"; }
 trap cleanup EXIT
 ulimit -c 0
 mkdir "$work/run"
-for unit in KoreanKeys KoreanEntry LaunchName; do
+for unit in HangulComposer KoreanKeys KoreanEntry LaunchName; do
     git show "$1:iOS/App/$unit.swift" > "$work/run/$unit.swift"
 done
 cp Tests/Flight/KoreanKeysTests.swift Tests/WildBuilder/InputRoutes.swift "$work/run/"
 # Keep the trusted script outside the candidate's writable directory.
 cat > "$work/check.sh" <<'CHECK'
 set -euo pipefail
-swiftc -swift-version 5 -parse-as-library KoreanKeys.swift KoreanKeysTests.swift -o keys
-swiftc -swift-version 5 -parse-as-library KoreanKeys.swift KoreanEntry.swift LaunchName.swift InputRoutes.swift -o routes
+swiftc -swift-version 5 -parse-as-library HangulComposer.swift KoreanKeys.swift KoreanKeysTests.swift -o keys
+swiftc -swift-version 5 -parse-as-library HangulComposer.swift KoreanKeys.swift KoreanEntry.swift LaunchName.swift InputRoutes.swift -o routes
 env -i PATH="$PATH" HOME="$PWD" ./keys
 env -i PATH="$PATH" HOME="$PWD" ./routes
 CHECK

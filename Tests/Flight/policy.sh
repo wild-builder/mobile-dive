@@ -17,16 +17,19 @@ if [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]; then
     echo 'enum IntentExecutionTargets: Equatable, Sendable { case main }' > "$targets"
 fi
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{StartAction,SoriCellular,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" "$targets" Tests/Flight/Control.swift -o "$work/controls"
+    iOS/App/{StartAction,CallControl,CallStage,StartGate}.swift "$work/Phase.swift" "$targets" Tests/Flight/Control.swift -o "$work/controls"
 "$work/controls"
 swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,RouterSetup,RouterModels,SoriSharing}.swift \
     Tests/WildBuilder/Sharing.swift -o "$work/sharing"
 "$work/sharing"
 swiftc -swift-version 5 -parse-as-library \
-    iOS/App/{AirplaneStep,SoriCellular}.swift "$work/Phase.swift" "$targets" Tests/Flight/Steps.swift -o "$work/steps"
+    iOS/App/AirplaneStep.swift "$work/Phase.swift" "$targets" Tests/Flight/Steps.swift -o "$work/steps"
 "$work/steps"
 # Build 23 crashed on every notification tap. The async form of this callback
 # finishes off the main thread, and iOS ends an app that does that.
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
     echo 'Answer notification taps with a completion handler on the main thread' >&2; exit 1
 fi
+
+bash Tests/WildBuilder/hangul79.sh
+bash Tests/Flight/ShoppingSimulator/plan.sh

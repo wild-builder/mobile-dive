@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive help and first-call consent.
 import SwiftUI
 
 struct Suggestion: Identifiable {
@@ -9,49 +10,6 @@ struct Suggestion: Identifiable {
         String(localized: "Search Coupang for a folding umbrella"),
         String(localized: "Remind me to call Mom at six"),
     ].map(Suggestion.init)
-}
-
-/// Instructions match the per-app input routes in KoreanEntry.swift, not a keyboard preference.
-struct KoreanInputGuide: View {
-    private func advice(_ issue:SoriInputIssue) -> LocalizedStringKey {
-        switch issue {
-        case .singleLine:return "Use one line of complete Korean syllables, up to 4,096 UTF-8 bytes. Remove line breaks, tabs and separate Korean letters."
-        case .waiting:return "This request stopped before typing. Wait for the screen to settle and check the field before asking again."
-        case .keyboard:return "Focus the text field and wait for the full keyboard to appear before speaking again."
-        case .layout:return "Use the standard Korean keyboard and English (US). Check that the globe switches between them."
-        case .characters:return "Use complete Korean syllables and supported symbols. Emoji and separate Korean letters aren’t supported on this keyboard."
-        case .length:return "Shorten the query to 32 characters and 80 keystrokes or fewer."
-        case .destination:return "Check which app is open and focus the intended field again."
-        case .interrupted:return "Some text may already be in the field. Check the draft before asking again."
-        }
-    }
-
-    var body: some View {
-        ChoicePage(title: "Automatic Korean input") {
-            FlightTitle(title: String(localized: "Just ask in Korean"),
-                        words: String(localized: "Skydive chooses how to enter Korean for each app. Say what you want to type in one request."))
-            if let issue=SoriInputIssue.last {
-                FlightSection(title: "Last input issue") {
-                    FlightRow(title: "Check before trying again", note: advice(issue), icon: "exclamationmark.circle")
-                        .accessibilityIdentifier("korean.issue")
-                }
-            }
-            FlightSection(title: "Notes, KakaoTalk and ChatGPT", footer: "Pasting replaces the clipboard and may sync with your other Apple devices.") {
-                FlightRow(title: "Paste the whole line", note: "One line per request, up to 4,096 UTF-8 bytes. iOS may ask you to allow pasting.", icon: "doc.on.clipboard")
-                FlightRow(title: "Continue a ChatGPT conversation", note: "Name an existing chat. Mix Korean, English and symbols. Say whether to send or leave a draft.", icon: "bubble.left.and.bubble.right")
-                FlightRow(title: "Keep an eye on drafts", note: "Ask for a draft only and watch the result. Regular calls can send messages.", icon: "bubble.left")
-            }
-            FlightSection(title: "Coupang, NAVER and other apps",
-                          footer: "If the keyboard is not recognized, Skydive stops typing. It won’t use the clipboard instead.") {
-                FlightRow(title: "Type on the Korean keyboard", note: "Use the standard full-width two-set keyboard with the iPhone upright.", icon: "keyboard")
-                FlightRow(title: "Use short search terms", note: "Mix Korean, English, digits and symbols in up to 32 characters and 80 keystrokes.", icon: "magnifyingglass")
-                FlightRow(title: "Mix Korean and English", note: "For USB 케이블 or 한글 Pro, make sure the globe switches between Korean and English (US).", icon: "globe")
-                FlightRow(title: "Supported symbols", note: ".,?!-/:;()&@#%*+=", icon: "number")
-            }
-            Examples()
-        }
-        .accessibilityIdentifier("guide.korean")
-    }
 }
 
 private struct Examples: View {
@@ -194,12 +152,6 @@ private struct GuideBody: View {
             String(localized: "**Stop.** Tap the sharing indicator at the top of the screen or return to SoriDive and end the call."),
         ])
         Examples()
-        FlightSection {
-            NavigationLink { KoreanInputGuide() } label: {
-                FlightRow(title: "Automatic Korean input", icon: "character.cursor.ibeam") { RowArrow() }
-            }
-            .buttonStyle(RowButton()).accessibilityIdentifier("help.korean")
-        }
         topics("During a call", Topic.talk)
         topics("Setup", Topic.setup)
         FlightSection(footer: "Each problem has a code such as MD-31. Look it up here.", inset: 18) {

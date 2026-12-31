@@ -46,18 +46,12 @@ extension SoloAudio: VoiceInput {}
     func changeView(_ revision: UInt64, after time: Double)
     /// Steps planned before now no longer count.
     func fence()
-    /// Recheck the shared display after touch service recovery.
-    func requireRecoveryFrame(sameApp: Bool)
-    /// Require new pixels after an edit.
-    func requireFreshFrame()
     func say(_ text: String) -> Bool
     func answer(_ id: UUID, _ yes: Bool)
     func close()
 }
 extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
-    func requireFreshFrame() { fence() }
-    func requireRecoveryFrame(sameApp: Bool) { requireFreshFrame() }
 }
 extension PhoneSession: PhoneCall {
     var voice: any VoiceInput { input }

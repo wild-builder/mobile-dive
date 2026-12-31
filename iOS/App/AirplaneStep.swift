@@ -26,8 +26,7 @@ struct WiFiStep: AppIntent {
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        CellularShortcut.shared.observedWiFiStep()
-        return .result(value: await FlightPath.onWiFi() ? "yes" : "no")
+        .result(value: await FlightPath.onWiFi() ? "yes" : "no")
     }
 }
 

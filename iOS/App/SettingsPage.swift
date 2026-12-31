@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive settings and sharing consent withdrawal.
 import AVFAudio
 import SwiftUI
 import UserNotifications
@@ -136,10 +137,6 @@ struct SettingsPage: View {
         FlightSection(title: "Voice and input") {
             Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
             if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
-            NavigationLink { KoreanInputGuide() } label: {
-                FlightRow(title: "Automatic Korean input", icon: "character.cursor.ibeam") { RowArrow() }
-            }
-            .buttonStyle(RowButton()).accessibilityIdentifier("settings.korean")
             KeyboardChoice()
         }
         .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
@@ -193,7 +190,6 @@ struct ConnectionPage: View {
     let go: (SettingsStep) -> Void
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
-    @AppStorage(CellularShortcut.preferenceKey) private var automaticCellular = true
     var body: some View {
         ChoicePage(title: "Connection") {
             FlightSection(footer: paired ? "Checks use a local VPN, which may disconnect yours." : nil) {
@@ -202,16 +198,6 @@ struct ConnectionPage: View {
                     step("Test one tap", "hand.tap", id: "test", .test)
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
-            }
-            FlightSection(footer: LocalizedStringKey(SoriBrand.text(
-                "통화 시작 시 단축어 앱이 잠시 열리고 필요할 때만 셀룰러 데이터를 껐다 켜요. 도중에 멈췄다면 데이터가 켜져 있는지 확인하세요.",
-                "Shortcuts may open briefly and switch data off and back on only when needed. If interrupted, check that data is on."
-            ))) {
-                Switch(title: LocalizedStringKey(SoriBrand.text("셀룰러 자동 연결", "Auto-connect on cellular")),
-                       note: LocalizedStringKey(SoriBrand.text("Wi-Fi에서는 단축어를 건너뛰어요.", "Wi-Fi calls skip the shortcut.")),
-                       icon: "cellularbars", on: $automaticCellular)
-                    .accessibilityIdentifier("settings.automaticCellular")
-                CellularShortcutInstallation()
             }
             FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
                 Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)
@@ -237,7 +223,7 @@ struct ConnectionPage: View {
 }
 
 private struct KeyboardChoice: View {
-    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.defaultID
+    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.initialID
     var body: some View {
         NavigationLink { KeyboardPage(selected: $selected) } label: {
             FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.selected(selected).displayName)) }
@@ -248,37 +234,99 @@ private struct KeyboardChoice: View {
 
 private extension TypingLayout {
     var displayName: String {
-        id == Self.screen.id ? String(localized: "On-screen keyboard") : name
+        if id == Self.korean.id { return String(localized: "Korean · Standard 2-set") }
+        return id == Self.screen.id ? String(localized: "On-screen keyboard") : name
+    }
+}
+
+private extension SoriInputIssue {
+    var guidance: LocalizedStringKey {
+        switch self {
+        case .noKeyboard: "Tap the text field and make sure the keyboard is visible."
+        case .wrongLayout: "Hold your iPhone upright and switch to the full-width Korean Standard keyboard."
+        case .interrupted: "Typing stopped partway through. Check the draft before continuing."
+        case .length: "This is too long for one request. Try a shorter sentence."
+        case .characters: "The keyboard cannot type some of these characters. Check the symbols and try again."
+        case .destination: "The active app changed or could not be verified. Check the text field."
+        case .duplicate: "A repeated request was stopped. Check the draft."
+        case .singleLine: "Use a single line of text without a line break."
+        case .unconfirmed: "The result could not be verified. Check the draft before trying again."
+        }
     }
 }
 
 struct KeyboardPage: View {
     @Binding var selected: String
+    @AppStorage(TypingLayout.pastePreference) private var allowsPaste = false
     @State private var query = ""
+    @State private var searching = false
     @Environment(\.dismiss) private var dismiss
+    private var showKorean: Bool {
+        query.isEmpty || "한국어 한글 표준 두벌식 Korean Standard 2-set ko-2set".localizedStandardContains(query)
+    }
     private var found: [TypingLayout] {
         TypingLayout.layouts.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.id.hasPrefix(query.lowercased()) }
     }
     var body: some View {
         List {
-            if query.isEmpty {
-                Section { choice(.screen) } footer: { Text("Taps keys visible on the screen. Skydive handles Korean separately.") }
+            if showKorean {
+                Section {
+                    choice(.korean)
+                } header: {
+                    Text("Skydive")
+                } footer: {
+                    Text("Use the full-width Korean Standard keyboard in portrait. Skydive combines Hangul and switches between Korean and English automatically.")
+                }
+                if selected == TypingLayout.korean.id && query.isEmpty {
+                    if let issue = SoriInputIssue.last {
+                        Section("Last typing issue") {
+                            Label(issue.guidance, systemImage: "exclamationmark.circle")
+                                .font(.subheadline).foregroundStyle(FlightPalette.warning)
+                                .listRowBackground(FlightPalette.surface)
+                        }
+                    }
+                    Section {
+                        Toggle("Allow pasting for Korean text", isOn: $allowsPaste)
+                            .tint(FlightPalette.accent)
+                            .accessibilityIdentifier("keyboard.korean.paste")
+                            .listRowBackground(FlightPalette.surface)
+                    } footer: {
+                        Text("Only in Notes, KakaoTalk and ChatGPT, for long lines or unsupported characters. This replaces your clipboard and may sync to other Apple devices. iOS may ask for permission.")
+                    }
+                }
             }
-            Section("Match your iPhone’s keyboard") { ForEach(found) { choice($0) } }
+            if query.isEmpty {
+                Section { choice(.screen) } footer: { Text("Taps the keys you see. Slower, but works in any language.") }
+            }
+            let matches = found
+            if !matches.isEmpty {
+                Section("Match your iPhone’s keyboard") { ForEach(matches) { choice($0) } }
+            }
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background { FlightPalette.ground.ignoresSafeArea() }
         .navigationTitle("Keyboard").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Find a layout")
+        .searchable(text: $query, isPresented: $searching, prompt: "Find a layout")
     }
     private func choice(_ layout: TypingLayout) -> some View {
         Button {
-            selected = layout.id
-            dismiss()
+            if layout.id == TypingLayout.korean.id {
+                // Reveal the separate opt-in without leaving the page.
+                selected = layout.id
+                query = ""
+                searching = false
+            } else {
+                allowsPaste = false
+                selected = layout.id
+                dismiss()
+            }
         } label: {
             HStack {
                 Text(verbatim: layout.displayName)
                 Spacer()
-                if layout.id == selected { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
+                if layout.id == selected {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold))
+                        .foregroundStyle(FlightPalette.accent).accessibilityHidden(true)
+                }
             }
             .contentShape(Rectangle())
         }

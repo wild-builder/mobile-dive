@@ -307,7 +307,7 @@ private final class PairHost: @unchecked Sendable {
         }
         // iOS 27 Settings handles the owner's authorization for this same-
         // device mode. Do not request a PIN or a re-advertising identity.
-        if let e = pairable_host_prepare(SoriBrand.name, nil, true, &host, &service, &bytes, &count, nil) {
+        if let e = pairable_host_prepare("Mobile Dive", nil, true, &host, &service, &bytes, &count, nil) {
             idevice_error_free(e)
             throw FlightFault.pairSetup
         }

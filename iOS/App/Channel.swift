@@ -88,10 +88,7 @@ enum Gesture:Codable, Equatable {
         let lane=min(max((sideways ? place?.y:place?.x).map(Double.init) ?? 0.5,0.1),0.9)
         let covered = !sideways && middle<0.43
         // Mirrored for the other way. It ends clear of the clock.
-        // A page in a short panel can be less than a third of the screen.
-        // Keep the starting touch inside it, even if the stroke must shrink.
-        let short = ahead && covered
-        let start=min(max((ahead ? middle:1-middle)+min(far/2,short ? 0.13:0.35),0.12+min(far,short ? 0.09:0.3)),0.85)
+        let start=min(max((ahead ? middle:1-middle)+min(far/2,ahead && covered ? 0.13:0.35),0.12+min(far,0.3)),0.85)
         let end=max(start-far,0.12)
         func point(_ v:Double)->CGPoint {
             let v=ahead ? v:1-v
@@ -103,9 +100,7 @@ enum Gesture:Codable, Equatable {
     /// its own way Home, or to the app before. Start just above it.
     var staying:Gesture {
         let edge=0.955
-        guard case let .drag(x,y,u,v,d)=self,y>edge,x != u || v<y else {return self}
-        // A short upward drag wholly in the Home strip would collapse to a tap.
-        if v >= edge && v < y {return .drag(x,edge,u,edge-(y-v),d)}
+        guard case let .drag(x,y,u,v,d)=self,y>edge,x != u || v<edge else {return self}
         return .drag(x,edge,u,min(v,edge),d)
     }
     var valid:Bool {

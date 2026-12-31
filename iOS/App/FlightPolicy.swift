@@ -59,12 +59,9 @@ enum FlightPolicy {
     static func textSteps(_ text: String, layout: TypingLayout, allowReturn: Bool) -> [Gesture]? {
         let plain = text.precomposedStringWithCanonicalMapping
         guard plain.utf8.count <= (allowReturn ? 4000 : 4096), !LaunchName.reserved(plain) else { return nil }
-        // Bound the time between foreground checks. Accented letters can
-        // require two strokes, which must stay in the same delivery.
-        let limit=40
-        var chunk = "", steps = [Gesture](), strokes=0
+        var chunk = "", steps = [Gesture]()
         func flush() {
-            if !chunk.isEmpty { steps.append(.text(chunk)); chunk = ""; strokes=0 }
+            if !chunk.isEmpty { steps.append(.text(chunk)); chunk = "" }
         }
         for character in plain {
             if character == "\n" {
@@ -72,10 +69,8 @@ enum FlightPolicy {
                 flush()
                 steps.append(.enter)
             } else {
-                guard let count=layout.strokes(for:String(character))?.count,count<=limit else {return nil}
-                if strokes+count>limit || chunk.utf8.count + character.utf8.count > 120 { flush() }
+                if chunk.utf8.count + character.utf8.count > 120 { flush() }
                 chunk.append(character)
-                strokes+=count
             }
         }
         flush()

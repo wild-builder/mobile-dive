@@ -8,6 +8,7 @@ struct KoreanKeys: Sendable {
 
     // Modern Hangul syllable order, Unicode §3.12.
     private static let onset = Array("rRseEfaqQtTdwWczxvg")
+    private static let initials = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ")
     private static let vowel = [
         "k", "o", "i", "O", "j", "p", "u", "P", "h", "hk", "ho",
         "hl", "y", "n", "nj", "np", "nl", "b", "m", "ml", "l"
@@ -37,7 +38,8 @@ struct KoreanKeys: Sendable {
         guard text.utf8.count <= 4096 else { return nil }
         var result = [Character]()
         var letters = Set<Int>()
-        var hasSyllable = false
+        var hasHangul = false
+        var afterInitial = false, afterSyllable = false
         for scalar in text.precomposedStringWithCanonicalMapping.unicodeScalars {
             switch scalar.value {
             case 0x20:
@@ -46,8 +48,15 @@ struct KoreanKeys: Sendable {
                 guard allowLatin else { return nil }
                 letters.insert(result.count)
                 result.append(Character(scalar))
+            case 0x3131...0x314E:
+                // Isolated initials are useful for laughter and initial searches.
+                // Never attach a literal consonant to an adjacent syllable.
+                guard !afterSyllable, let index = Self.initials.firstIndex(of: Character(scalar)) else { return nil }
+                hasHangul = true
+                result.append(Self.onset[index])
             case 0xAC00...0xD7A3:
-                hasSyllable = true
+                guard !afterInitial else { return nil }
+                hasHangul = true
                 let index = Int(scalar.value) - 0xAC00
                 let pair = index / Self.coda.count
                 result.append(Self.onset[pair / Self.vowel.count])
@@ -58,8 +67,10 @@ struct KoreanKeys: Sendable {
                 guard Self.numeric[key] != nil else { return nil }
                 result.append(key)
             }
+            afterInitial = (0x3131...0x314E).contains(scalar.value)
+            afterSyllable = (0xAC00...0xD7A3).contains(scalar.value)
         }
-        guard hasSyllable else { return nil }
+        guard hasHangul else { return nil }
         keys = result
         latin = letters
     }

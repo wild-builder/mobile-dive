@@ -1,4 +1,4 @@
-// Modified by Wild Builder for Korean input and connection recovery.
+// Modified by Wild Builder for local recovery and sharing safeguards.
 import CoreGraphics
 import Foundation
 
@@ -52,13 +52,6 @@ final class FlightDriver:@unchecked Sendable {
             if !stopped,let device=link.device {_=flight_names_load(names.list,device)}
         }
         _=await (hands,apps)
-    }
-    /// Runs behind any gesture in progress. Never sends a test tap.
-    func refreshTouch() async -> Bool {
-        await serial { [self] in
-            guard !stopped,let device=link.device else {return false}
-            return flight_refresh_touch(device) && !stopped
-        }
     }
     struct Sweep:Sendable {
         var port:UInt16?=nil
@@ -166,19 +159,11 @@ final class FlightDriver:@unchecked Sendable {
         return result
     }
     /// Drop a stalled read channel, retaining the paired connection and HID.
-    func releaseReader() async {
-        await run(on:looks) { [self] in
-            if !stopped,context != nil {resetReader()}
-        }
-    }
     func reopenContext() async -> FlightScene? {
         await run(on:looks) { [self] in
             guard !stopped,context != nil else {return nil}
             resetReader()
-            let front=read(1800)
-            // An invalid PID can still leave the exclusive reader open.
-            if front?.valid != true {resetReader()}
-            return front
+            return read(1800)
         }
     }
     /// The names of the controls in front. Only the AI on this phone asks.
@@ -223,9 +208,10 @@ final class FlightDriver:@unchecked Sendable {
     }
     enum Delivery {case sent, changed, uncertain}
     /// One pasteboard write and Command-V. Never retry an ambiguous result.
-    func paste(_ line:KoreanLine,before:TimeInterval)async->Delivery {
+    func paste(_ line:KoreanLine,in bundle:String,before:TimeInterval)async->Delivery {
         await serial { [self] in
-            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
+            guard line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed),
+                  !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
             return TapReceipt.consume(rr_device_paste(d,line.text)){rr_string_free($0)} == .accepted ? .sent:.uncertain
         }
     }

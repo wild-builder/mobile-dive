@@ -1,6 +1,5 @@
-// Modified by Wild Builder for Korean input and its regression tests.
+// Modified by Wild Builder for the SoriDive interface and sharing consent.
 import AVFAudio
-import AppIntents
 import SwiftUI
 import UIKit
 
@@ -24,16 +23,7 @@ struct LiveView: View {
     @AppStorage("sori.animations") private var animations = true
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var ended = false
-    @AppStorage(CellularShortcut.preferenceKey) private var automaticCellular = true
-    private let cellular = CellularShortcut.shared
-    @AppStorage(CellularShortcut.nameFormatKey) private var nameFormat = CellularShortcut.NameFormat.standard
-    @State private var automaticCall = false
-    @State private var showShortcutHelp = false
-    private struct ConsentRequest {
-        let sharing: SoriSharing
-        let fromButton: Bool
-    }
-    @State private var pendingConsent: ConsentRequest?
+    @State private var pendingConsent: SoriSharing?
     private var presentation: SoriCallPresentation {
         SoriCallPresentation(model, setup: setup, micDenied: micDenied)
     }
@@ -41,7 +31,7 @@ struct LiveView: View {
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
 
     private enum Panel: Identifiable {
-        case settings, help, options, router, mind, shortcutName
+        case settings, help, options, router, mind
         var id: Self { self }
     }
 
@@ -85,7 +75,7 @@ struct LiveView: View {
         idle && !interrupted && setup.paired && model.signedIn && !micDenied
     }
     // A retry can start sharing just like the main call button.
-    private var canStartCall: Bool {
+    private var showsCallDisclosure: Bool {
         guard idle, setup.paired, model.signedIn, !micDenied else { return false }
         return model.fault?.fix != .pair && model.fault?.fix != .appSettings
     }
@@ -98,22 +88,19 @@ struct LiveView: View {
         routed
             .alert(SoriBrand.text("화면과 음성을 공유할까요?", "Share your screen and voice?"),
                    isPresented: Binding(get: { pendingConsent != nil }, set: { if !$0 { pendingConsent = nil } }),
-                   presenting: pendingConsent) { request in
+                   presenting: pendingConsent) { sharing in
                 Button(SoriBrand.text("동의하고 계속", "Agree and continue")) {
                     pendingConsent = nil
-                    guard !paused, !guided, canStartCall, UIApplication.shared.isProtectedDataAvailable,
-                          request.sharing == SoriSharing.current(model.brain) else { return }
-                    request.sharing.approve()
-                    if request.fromButton { startFromButton() } else { model.start() }
+                    guard canStart, sharing == SoriSharing.current(model.brain) else { return }
+                    sharing.approve()
+                    model.start()
                 }
                 Button(SoriBrand.text("취소", "Cancel"), role: .cancel) { pendingConsent = nil }
-            } message: { request in
-                Text(verbatim: request.sharing.notice)
+            } message: { sharing in
+                Text(verbatim: sharing.notice)
             }
             .preferredColorScheme(SoriTheme.scheme(appearance))
             .onChange(of: model.phase) { before, after in
-                if after == .idle { automaticCall = false }
-                if after != .idle && cellular.state != .idle { cellular.reset() }
                 if before == .live && after == .stopping { ended = true }
                 if after != .idle && after != .stopping { ended = false }
                 if after != .live { draft = ""; writing = false }
@@ -127,41 +114,11 @@ struct LiveView: View {
 
     private var routed: some View {
         following
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                pendingConsent = nil
+            }
             .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
                 if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
-            }
-            .task(id: cellular.state) {
-                let state = cellular.state
-                switch state {
-                case .waiting(let id), .returning(let id), .checking(let id):
-                    let check = state == .checking(id)
-                    do { try await Task.sleep(for: .seconds(check ? 2 : 18)) } catch { return }
-                    if state == cellular.state { cellular.failed(id) }
-                default: break
-                }
-            }
-            .onChange(of: cellular.state == .help && scene == .active) { _, visible in
-                if visible { showShortcutHelp = true }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
-                cellular.reset()
-                pendingConsent = nil
-                showShortcutHelp = false
-            }
-            .alert(SoriBrand.text("단축어 연결을 확인해 주세요", "Check the cellular shortcut"), isPresented: $showShortcutHelp) {
-                Button(SoriBrand.text("일반 연결", "Start without shortcut")) {
-                    cellular.reset()
-                    if canStartCall && !guided && !paused && consent(fromButton: false) { model.start() }
-                }
-                Button(SoriBrand.text("단축어 이름 확인", "Check shortcut name")) {
-                    cellular.reset()
-                    sheet = .shortcutName
-                }
-                Button("Cancel", role: .cancel) { cellular.reset() }
-            } message: {
-                Text(verbatim: SoriBrand.text(
-                    "단축어가 응답하지 않았어요. 이미 추가했다면 이름 형식을 확인하세요. 셀룰러 데이터가 켜져 있는지도 확인해 주세요.",
-                    "The shortcut didn’t respond. If you’ve added it already, check its name format. Make sure cellular data is on."))
             }
             .onChange(of: PhoneMind.shared.state) { model.mindChanged() }
             .onChange(of: model.supportStep) { _, step in
@@ -191,7 +148,6 @@ struct LiveView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header.padding(.horizontal, 22).padding(.top, 8)
-                    .disabled(cellular.busy)
                 if guided {
                     FlightGuide(
                         model: model, device: setup,
@@ -246,7 +202,6 @@ struct LiveView: View {
                             SoriSharing.revoke()
                             if model.brain != .phone && !model.checking && model.phase != .idle { model.stop() }
                         })
-                case .shortcutName: ShortcutNameHelp { sheet = nil }
                 case .help: HelpPage { sheet = nil }
                 case .mind: OnPhonePage { sheet = nil }
                 case .options:
@@ -366,24 +321,10 @@ struct LiveView: View {
     /// The panel covers the lower part of the screen, so its steps go on top.
     private var sharing: Bool { model.phase == .sharing || !model.todo.isEmpty }
 
-    private var automaticSteps: [String] {
-        let t = SoriBrand.text
-        return [
-            t("단축어가 데이터를 잠시 꺼요. 전환이 멈추면 제어 센터에서 셀룰러 데이터만 끄고 돌아오세요.", "If the shortcut stalls, turn off only cellular data in Control Center, then come back."),
-            t("이 화면에서 기기 연결을 기다려 주세요.", "Keep SoriDive open while it connects."),
-            t("데이터를 다시 켜요. 연결이 멈췄다면 제어 센터에서 셀룰러 데이터를 켜 주세요.", "Restoring data. If it stalls, turn cellular data on in Control Center.")
-        ]
-    }
-
     @ViewBuilder private func stage(airy: Bool) -> some View {
         let state = presentation
         VStack(spacing: 0) {
-            if automaticCall && model.phase == .waking && model.todo.count == 3 {
-                FlightTitle(title: SoriBrand.text("셀룰러로 연결하고 있어요", "Connecting on cellular"))
-                    .padding(.bottom, 26)
-                FlightSteps(steps: automaticSteps, now: model.todoNow)
-                if airy { Spacer(minLength: 0) }
-            } else if sharing {
+            if sharing {
                 HStack(spacing: 12) {
                     if model.phase == .sharing && !typeSize.isAccessibilitySize {
                         SoriWave(mood: .sharing, paused: paused, symbol: "rectangle.on.rectangle")
@@ -403,7 +344,7 @@ struct LiveView: View {
                         .padding(.horizontal, -24).padding(.bottom, compact ? 4 : 20)
                 }
                 message(state)
-                if typeSize.isAccessibilitySize && canStartCall {
+                if typeSize.isAccessibilitySize && showsCallDisclosure {
                     if settled { readiness.padding(.top, 18) }
                     disclosure.padding(.top, 12)
                 }
@@ -523,23 +464,15 @@ struct LiveView: View {
         } else if micDenied {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
-            #if DEBUG
-            if model.draftTest {
-                Text("카카오톡 시험 · 터치 및 전송 차단").font(.footnote.bold())
-            }
-            #endif
             HStack(spacing: 12) {
-                Button(action: startFromButton) {
-                    if cellular.busy {
-                        Text(verbatim: SoriBrand.text("연결 준비 중…", "Getting ready…"))
-                    } else if typeSize.isAccessibilitySize {
+                Button(action: startWithConsent) {
+                    if typeSize.isAccessibilitySize {
                         Text(interrupted ? "Try again" : "Start call")
                     } else {
                         Label(interrupted ? "Try again" : "Start call", systemImage: interrupted ? "arrow.clockwise" : "waveform")
                     }
                 }
                 .buttonStyle(FlightButton()).accessibilityIdentifier("flight.start")
-                .disabled(cellular.busy)
                 if !interrupted { SpeakButton() }
             }
         }
@@ -555,7 +488,7 @@ struct LiveView: View {
         Button(SoriBrand.localized(name), action: perform).buttonStyle(FlightButton(tone)).accessibilityIdentifier("flight." + id)
     }
     @ViewBuilder private var disclosure: some View {
-        if canStartCall {
+        if showsCallDisclosure {
             if let voiceNote { Text(voiceNote).font(.footnote).foregroundStyle(FlightPalette.detail) }
             Text(verbatim: who)
                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
@@ -578,66 +511,17 @@ struct LiveView: View {
         return nil
     }
 
-    private func consent(fromButton: Bool) -> Bool {
-        guard pendingConsent == nil else { return false }
-        let sharing = SoriSharing.current(model.brain)
-        if sharing.permitted() { return true }
-        pendingConsent = ConsentRequest(sharing: sharing, fromButton: fromButton)
-        return false
+    private var canStart: Bool {
+        !paused && !guided && idle && model.signedIn && UIApplication.shared.isProtectedDataAvailable
     }
-
-    /// Only the explicit in-app tap launches Shortcuts. Resuming the app,
-    /// an incoming intent and a failed handoff never re-enter this method.
-    private func startFromButton() {
-        guard !paused, !guided, canStartCall, consent(fromButton: true), let id = cellular.begin() else { return }
-        Task { @MainActor in
-            let onCell = automaticCellular ? await CellularShortcut.cellularOnly() : false
-            let ready = !paused && !guided && canStartCall && UIApplication.shared.isProtectedDataAvailable
-                && SoriSharing.current(model.brain).permitted()
-            switch cellular.route(id, enabled: automaticCellular, cellular: onCell, ready: ready, format: nameFormat) {
-            case .ignore: return
-            case .direct: model.start()
-            case .shortcut:
-                guard let url = CellularShortcut.url(for: nameFormat) else { cellular.failed(id); return }
-                #if targetEnvironment(simulator)
-                // No real shortcut or network changes in the simulator.
-                let args = ProcessInfo.processInfo.arguments
-                let expected = args.contains("--test-english-shortcut") ? "SoriDiveCellular"
-                    : "소리다이브 외출 통화".decomposedStringWithCanonicalMapping
-                let received = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
-                if args.contains("--test-shortcut-return"), url.host == "run-shortcut",
-                   received?.utf8.elementsEqual(expected.utf8) == true {
-                    cellular.observedWiFiStep()
-                    _ = try? await StartSkydive().perform()
-                } else {
-                    cellular.failed(id)
-                }
-                #else
-                if !(await UIApplication.shared.open(url)) { cellular.failed(id) }
-                #endif
-            }
-        }
+    private func startWithConsent() {
+        guard canStart, pendingConsent == nil else { return }
+        let sharing = SoriSharing.current(model.brain)
+        if sharing.permitted() { model.start() } else { pendingConsent = sharing }
     }
 
     /// Control Center, the Action button or Siri. Unfinished setup just stays on screen.
     private func pressed(_ action: CallRequest.Action) async {
-        if case .cellular(let id) = action {
-            // Scene activation can precede UIApplication becoming active.
-            let app = UIApplication.shared
-            for _ in 0..<20 where app.applicationState != .active {
-                guard cellular.state == .returning(id) else { return }
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            }
-            guard cellular.state == .returning(id) else { return }
-            guard idle, !guided, !paused, canStartCall, app.isProtectedDataAvailable, app.applicationState == .active
-                else { cellular.failed(id); return }
-            guard cellular.accept(id) else { return }
-            guard consent(fromButton: false) else { return }
-            automaticCall = true
-            model.start()
-            if model.phase == .idle { automaticCall = false }
-            return
-        }
         if live {
             if action == .toggle { model.stop() }
             return
@@ -649,8 +533,7 @@ struct LiveView: View {
         for _ in 0..<50 where !(model.phase == .idle && UIApplication.shared.applicationState == .active) {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
-        guard !guided, idle, page == nil, !showTest, !paused, consent(fromButton: false) else { return }
-        model.start()
+        startWithConsent()
     }
 
     private func finishSheet() {

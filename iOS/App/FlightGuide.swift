@@ -1,3 +1,4 @@
+// Modified by Wild Builder for SoriDive presentation and localization.
 import SwiftUI
 import UIKit
 

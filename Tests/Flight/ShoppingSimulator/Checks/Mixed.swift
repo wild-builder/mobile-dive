@@ -71,6 +71,20 @@ import XCTest
         for ch in "한0@é\n" { XCTAssertNil(grid.latinTap(ch)) }
     }
 
+    func testComplexComposition() async throws { try await enter("쌀 값 읽다 왜 얘", flags: ["noauto"]) }
+    func testInitialSearch() async throws { try await enter("ㅋㅋ ㄱㅅ ㅎㅎ", flags: ["noauto"]) }
+    func testKeyboardLimit() async throws {
+        let words = String(repeating: "오늘 아침에는 공원을 천천히 걸으며 예쁜 꽃을 보고 가족과 맛있는 점심을 먹고 집에 왔어요", count: 4)
+        XCTAssertEqual(words.count, 200)
+        try await enter(words, flags: ["noauto"])
+    }
+
+    func testLongSentence() async throws {
+        let words = "오늘 아침에는 공원을 천천히 걸으며 예쁜 꽃을 보고 가족과 맛있는 점심을 먹고 집에 왔어요"
+        XCTAssertEqual(words.count, 50)
+        try await enter(words, flags: ["noauto"])
+    }
+
     func testMixedProduct() async throws { try await enter("USB-C 2.0 허브") }
     func testEnglishThenKorean() async throws { try await enter("USB 케이블") }
     func testKoreanThenEnglish() async throws { try await enter("한글 Pro") }

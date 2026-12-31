@@ -1,3 +1,4 @@
+// Modified by Wild Builder for sharing consent and Korean keyboard settings.
 import XCTest
 
 @MainActor final class UI: XCTestCase {
@@ -148,6 +149,7 @@ import XCTest
     func testKeyboardChoice() {
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
+        XCTAssertTrue(button(app, "flight.keyboard").label.contains("US"))
         button(app, "flight.keyboard").tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -160,6 +162,41 @@ import XCTest
         button(app, "flight.keyboard").tap()
         button(app, "On-screen keyboard").tap()
         XCTAssertTrue(button(app, "flight.keyboard").label.contains("On-screen keyboard"))
+    }
+
+    func testKoreanKeyboardPreferences() {
+        let app = open("--test-paired", "--test-signed-in", "--test-explicit-us",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        button(app, "flight.settings").tap()
+        XCTAssertTrue(button(app, "flight.keyboard").label.contains("US"))
+        button(app, "flight.keyboard").tap()
+        let paste = app.switches["keyboard.korean.paste"].firstMatch
+        XCTAssertFalse(paste.exists)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Korean")
+        button(app, "한국어 · 표준 두벌식").tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertEqual(paste.value as? String, "0")
+        paste.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(paste.value as? String, "1")
+        app.terminate()
+
+        let again = open("--test-paired", "--test-signed-in", "--test-keep-settings",
+                         "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { again.terminate() }
+        button(again, "flight.settings").tap()
+        XCTAssertTrue(button(again, "flight.keyboard").label.contains("한국어 · 표준 두벌식"))
+        button(again, "flight.keyboard").tap()
+        let optIn = again.switches["keyboard.korean.paste"].firstMatch
+        XCTAssertTrue(optIn.waitForExistence(timeout: 5))
+        XCTAssertEqual(optIn.value as? String, "1")
+        button(again, "화면 키보드").tap()
+        button(again, "flight.keyboard").tap()
+        button(again, "한국어 · 표준 두벌식").tap()
+        XCTAssertTrue(optIn.waitForExistence(timeout: 5))
+        XCTAssertEqual(optIn.value as? String, "0")
     }
 
     /// The choice, what it means and the model behind it have to agree.
@@ -232,7 +269,11 @@ import XCTest
         let app = open("--test-paired","--test-signed-in")
         defer { app.terminate() }
         if app.buttons["flight.skip"].exists { button(app,"flight.skip").tap() }
-        connection(app,"flight.check").tap()
+        let check = connection(app, "flight.check")
+        for name in ["settings.automaticCellular", "settings.installCellularShortcut", "settings.saveCellularShortcut"] {
+            XCTAssertFalse(app.descendants(matching: .any)[name].exists, name)
+        }
+        check.tap()
         visible(app,"Connection works")
         button(app,"flight.start")
         XCTAssertFalse(app.buttons["flight.stop"].exists)
@@ -257,93 +298,6 @@ import XCTest
     }
     // Use real SwiftUI screens with the offline call double. No capture,
     // account, pairing or live actions on a physical phone.
-    func testCellularShortcutReturn() {
-        let app = open("--test-paired","--test-signed-in","--test-preview","ready",
-                       "--test-cellular","--test-shortcut-return","-AppleLanguages","(ko)","-AppleLocale","ko_KR")
-        defer { app.terminate() }
-        button(app, "flight.start").tap()
-        button(app, "동의하고 계속").tap()
-        visible(app, "화면 공유를 승인해 주세요")
-        button(app, "flight.stop").tap()
-        button(app, "flight.start")
-        button(app, "flight.settings").tap()
-        button(app, "settings.connection").tap()
-        let install = app.buttons["settings.installCellularShortcut"].firstMatch
-        XCTAssertTrue(install.waitForExistence(timeout: 6))
-        XCTAssertFalse(install.isEnabled)
-        XCTAssertTrue(install.label.contains("단축어 연결 완료"))
-        XCTAssertFalse(app.buttons["settings.saveCellularShortcut"].exists)
-        capture(app, "shortcut-connected")
-        button(app, "settings.reconnectCellularShortcut").tap()
-        XCTAssertTrue(install.isEnabled)
-        XCTAssertTrue(app.buttons["settings.saveCellularShortcut"].exists)
-    }
-
-    func testShortcutInstallMenu() {
-        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular",
-                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
-        defer { app.terminate() }
-        let install = connection(app, "settings.installCellularShortcut")
-        XCTAssertTrue(install.label.contains("단축어 설치하기"))
-        install.tap()
-        // A simulator may lack Shortcuts. Never send a fixture to another app.
-        let blocked = NSPredicate(format: "hittable == false")
-        let waiting = XCTNSPredicateExpectation(predicate: blocked, object: install)
-        XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 6), .completed)
-        capture(app, "shortcut-install")
-        XCTAssertFalse(app.buttons["flight.stop"].exists)
-    }
-
-    func testMissingShortcutDoesNotShare() {
-        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular")
-        defer { app.terminate() }
-        button(app, "flight.start").tap()
-        button(app, "Agree and continue").tap()
-        visible(app, "Check the cellular shortcut")
-        XCTAssertFalse(app.buttons["flight.stop"].exists)
-        button(app, "Start without shortcut").tap()
-        visible(app, "Share your screen")
-        button(app, "flight.stop").tap()
-    }
-
-    func testShortcutNameRecovery() {
-        // A mock library configured with only the English name must reject the
-        // first request. Nothing should run again until a second explicit tap.
-        let app = open("--test-paired","--test-signed-in","--test-preview","ready",
-                       "--test-cellular","--test-english-shortcut","--test-shortcut-return",
-                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
-        defer { app.terminate() }
-        button(app, "flight.start").tap()
-        button(app, "동의하고 계속").tap()
-        button(app, "단축어 이름 확인").tap()
-        XCTAssertTrue(app.navigationBars["단축어 연결"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["settings.installCellularShortcut"].firstMatch.isEnabled)
-        XCTAssertTrue(app.descendants(matching: .any)["settings.checkShortcutName"].firstMatch.exists)
-        capture(app, "shortcut-name")
-        button(app, "settings.shortcutNameFormat").tap()
-        button(app, "영문").tap()
-        button(app, "flight.done").tap()
-        button(app, "flight.start").tap()
-        visible(app, "화면 공유를 승인해 주세요")
-        button(app, "flight.stop").tap()
-    }
-
-    func testCellularSettings() {
-        let app = open("--test-paired","--test-signed-in","--test-preview","ready","--test-cellular",
-                       "-AppleLanguages","(ko)","-AppleLocale","ko_KR")
-        defer { app.terminate() }
-        button(app, "flight.settings").tap()
-        button(app, "settings.connection").tap()
-        let preference = app.switches["settings.automaticCellular"].firstMatch
-        XCTAssertTrue(preference.waitForExistence(timeout: 6))
-        XCTAssertEqual(preference.value as? String, "1")
-        XCTAssertTrue(app.buttons["settings.installCellularShortcut"].firstMatch.isEnabled)
-        XCTAssertTrue(app.buttons["settings.saveCellularShortcut"].firstMatch.exists)
-        capture(app,"cellular-settings")
-        preference.coordinate(withNormalizedOffset: CGVector(dx:0.9,dy:0.5)).tap()
-        XCTAssertEqual(preference.value as? String, "0")
-    }
-
     func testSharingConsentAndWithdrawal() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
@@ -391,24 +345,19 @@ import XCTest
         visible(app, "화면 공유를 승인해 주세요")
         button(app, "flight.stop").tap()
         button(app, "flight.settings").tap()
-        button(app, "settings.korean").tap()
-        XCTAssertTrue(app.navigationBars["한글 자동 입력"].waitForExistence(timeout: 5))
-        visible(app, "ChatGPT 대화 이어가기")
-        capture(app, "korean-input")
-    }
-
-    func testKoreanInputHelp() {
-        let app = open("--test-paired", "--test-signed-in", "--test-preview", "ready",
-                       "--test-korean-issue", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
-        defer { app.terminate() }
-        button(app, "flight.settings").tap()
-        button(app, "settings.korean").tap()
-        visible(app, "다시 요청하기 전에 확인해 주세요")
-        capture(app, "korean-interrupted")
-        app.swipeUp()
-        visible(app, "한글과 영문 함께 쓰기")
-        visible(app, "입력할 수 있는 기호")
-        capture(app, "korean-mixed")
+        let keyboard = button(app, "flight.keyboard")
+        XCTAssertTrue(keyboard.label.contains("키보드"))
+        XCTAssertTrue(keyboard.label.contains("한국어 · 표준 두벌식"))
+        keyboard.tap()
+        XCTAssertTrue(app.navigationBars["키보드"].waitForExistence(timeout: 5))
+        XCTAssertTrue(button(app, "한국어 · 표준 두벌식").isSelected)
+        let paste = app.switches["keyboard.korean.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertEqual(paste.value as? String, "0")
+        let onScreen = button(app, "화면 키보드")
+        capture(app, "korean-keyboard")
+        onScreen.tap()
+        XCTAssertTrue(button(app, "flight.keyboard").label.contains("화면 키보드"))
     }
 
     func testKoreanReconnecting() {

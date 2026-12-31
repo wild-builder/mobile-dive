@@ -43,7 +43,8 @@ import Foundation
         try host.check()
         finding.localNetworkDenied=hints.denied
         finding.developerMode=DeveloperMode.enabled()
-        recordRoute()
+        path.fact("Route",route.shared ? "your VPN":"Mobile Dive Local")
+        if route.displaced {path.fact("Other VPN","was connected")}
         path.fact("Developer Mode",finding.developerMode.map{$0 ? "on":"off"} ?? "not reported")
         path.fact("Pairing service",hints.denied ? "Local Network is off" :
             hints.adverts.contains(where:\.local) ? "advertised":"not advertised")
@@ -136,10 +137,6 @@ import Foundation
         guard let port=result.port else {return nil}
         return try await knock(port,pairing)
     }
-    private func recordRoute() {
-        path.fact("Route",route.shared ? "your VPN":"SoriDive Local")
-        if route.displaced {path.fact("Other VPN","was connected")}
-    }
     private func renew(_ port:UInt16,after delay:Int) async throws {
         path.mark("renew-route")
         await driver.close()
@@ -152,7 +149,6 @@ import Foundation
         host.renewed(next,driver)
         try await next.start(service:port)
         try host.check()
-        recordRoute()
         try await host.waitActive(6)
     }
 }

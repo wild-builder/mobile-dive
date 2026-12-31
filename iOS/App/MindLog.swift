@@ -1,3 +1,4 @@
+// Modified by Wild Builder to protect user privacy.
 import Foundation
 import MetricKit
 import UIKit

@@ -31,7 +31,7 @@ class PrepareTests(unittest.TestCase):
         self.launcher = self.root / "Tools/WildBuilder/prepare.py"
         self.launcher.parent.mkdir(parents=True)
         shutil.copyfile(SOURCE, self.launcher)
-        self.launcher.with_name("BUILD").write_text("65\n")
+        self.launcher.with_name("BUILD").write_text("79\n")
         self.template = self.root / "iOS/project.yml"
         self.template.parent.mkdir()
         self.template.write_text(TEMPLATE)
@@ -65,7 +65,7 @@ echo generated >> generate.log""")
 
     def test_local_config_and_staged_override(self):
         self.launch()
-        self.assertEqual(self.staged.read_text(), TEMPLATE.replace("upstream", "local").replace('"45"', '"65"'))
+        self.assertEqual(self.staged.read_text(), TEMPLATE.replace("upstream", "local").replace('"45"', '"79"'))
         self.launch("--staged", WB_BUNDLE_ID="org.example.override", WB_BUILD="123")
         self.assertEqual(self.staged.read_text(), TEMPLATE.replace("upstream", "override").replace('"45"', '"123"'))
         self.assertEqual(self.template.read_text(), TEMPLATE)
@@ -85,16 +85,17 @@ echo generated >> generate.log""")
     def test_overlapping_identifiers_are_replaced_once(self):
         self.launch(WB_BUNDLE_ID="org.example.upstream.route")
         self.assertEqual(self.staged.read_text(),
-                         TEMPLATE.replace("upstream", "upstream.route").replace('"45"', '"65"'))
+                         TEMPLATE.replace("upstream", "upstream.route").replace('"45"', '"79"'))
 
-    def test_optional_shortcut_is_never_reused(self):
+    def test_cellular_shortcut_is_not_supported(self):
         asset = self.staged.parent / "App/SoriDiveCellular.dat"
         source = self.root / "sample.shortcut"
-        source.write_bytes(b"invalid")
-        self.launch("--cellular-shortcut", str(source), ok=False)
         source.write_bytes(b"AEA1" + bytes(400))
-        self.launch("--cellular-shortcut", str(source))
-        self.assertEqual(asset.read_bytes(), source.read_bytes())
+        self.launch("--cellular-shortcut", str(source), ok=False)
+        self.assertFalse(self.staged.exists())
+        self.launch()
+        self.assertFalse(asset.exists())
+        self.launch("--staged", "--cellular-shortcut", str(source), ok=False)
         self.launch("--staged")
         self.assertFalse(asset.exists())
 

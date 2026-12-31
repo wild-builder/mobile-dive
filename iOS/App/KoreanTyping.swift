@@ -26,6 +26,7 @@ import CoreGraphics
 
     private func language(_ korean: Bool, from grid: KoreanGrid) async throws -> KoreanGrid? {
         guard !grid.digits else { return nil }
+        guard grid.korean || grid.qwerty else { return nil }
         if grid.korean == korean { return grid }
         // Don't cycle through unknown keyboards. A single verified globe tap
         // must reveal the requested language.
@@ -33,7 +34,7 @@ import CoreGraphics
         // globe. Wait for the control on this same layer instead of guessing
         // its position or treating the first partial frame as a failure.
         guard let ready = try await wait(where: {
-            !$0.digits && $0.korean == grid.korean && $0.aligned(with:grid) && $0.globe != nil
+            !$0.digits && $0.korean == grid.korean && ($0.korean || $0.qwerty) && $0.aligned(with:grid) && $0.globe != nil
         }), let globe = ready.globe, try await tap(globe, ready) == .sent else { return nil }
         return try await wait(1.35) { !$0.digits && $0.korean == korean && (korean || $0.qwerty) }
     }
@@ -74,7 +75,11 @@ import CoreGraphics
             }
         }
         var issued = false
-        for stroke in plan {
+        // The sequence lists Shift as a separate tap for previews. Here we
+        // choose whether to press it from the actual keyboard before each key.
+        for stroke in plan where !stroke.shift {
+            try Task.checkCancellation()
+            guard active() else { return issued ? .interrupted : .unissued }
             let stopped:Result = issued ? .interrupted : .wrongLayout
             let wantLatin = stroke.latin != nil
             if latin != wantLatin {
@@ -98,17 +103,36 @@ import CoreGraphics
                 point = key
                 grid = visible
             } else {
-                guard let visible = try await wait(digits: stroke.digits, where: {
+                guard var visible = try await wait(digits: stroke.digits, where: {
                     $0.digits == stroke.digits && $0.symbols == stroke.symbols && base.matches($0)
                 }) else { return stopped }
+                if visible.korean && !stroke.changesLayer && visible.uppercase != stroke.shifted {
+                    let shift = CGPoint(x: 0.074, y: visible.top + 2 * visible.pitch)
+                    guard try await tap(shift, visible) == .sent,
+                          let changed = try await wait(where: {
+                              $0.korean && base.matches($0) && $0.uppercase == stroke.shifted
+                          }) else { return stopped }
+                    visible = changed
+                }
                 point = stroke.point
                 grid = visible
             }
-            guard point != .zero else { return stopped }
+            // Never touch the right-hand Return/Search key or a point outside
+            // the detected keyboard. Letter rows end well above that area.
+            guard active(), point.x > 0, point.x < 1, point.y >= grid.top - 0.012,
+                  point.y < 1, point.x < 0.7 || point.y < grid.top + 2.5 * grid.pitch else { return stopped }
             switch try await tap(point, grid) {
             case .changed: return issued ? .interrupted : .unissued
             case .uncertain: return issued || stroke.insertsText ? .interrupted : .wrongLayout
             case .sent: if stroke.insertsText { issued = true }
+            }
+            if stroke.shifted {
+                // A shifted Hangul key consumes Shift. The next frame can still
+                // show its old keycaps while the keyboard redraws. Wait for the
+                // normal plane instead of tapping Shift again on a stale frame.
+                guard try await wait(1.35, where: {
+                    $0.korean && !$0.uppercase && base.matches($0)
+                }) != nil else { return .interrupted }
             }
             if stroke.changesLayer { try await Task.sleep(for: .milliseconds(145)) }
         }

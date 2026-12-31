@@ -1,4 +1,4 @@
-// Modified by Wild Builder for Korean input and connection recovery.
+// Modified by Wild Builder for local recovery and sharing safeguards.
 import SwiftUI
 import UIKit
 import Combine
@@ -85,21 +85,16 @@ import AVFAudio
     private var pending=false
     /// A requested switch changes the app in front once, a moment later.
     private var arriving=0.0
-    private var tapped=0.0, tapBegan=0.0
-    // The presentation reads these alongside the published call clock.
+    private var tapped=0.0
+    private var tapBegan=0.0
+    private var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
+    // SoriDive reads the existing states for its call status view.
     var controlsPaused: Bool { phase == .live && recovery.paused }
     var rejoiningCall: Bool { phase == .live && lineUp == .infinity }
     private var recovery=ControlRecovery()
     private var recoveryCount=0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
-    private var lastKoreanLine:(ticket:UUID,view:UInt64,digest:Int,at:Double)?
-    private var chatDraft:(ticket:UUID,view:UInt64)?
-    private var inputCounts=[String:Int]()
-    #if DEBUG
-    // Only for an explicitly launched, supervised draft test. No taps or keys.
-    let draftTest=ProcessInfo.processInfo.arguments.contains("-checkKakaoPaste")
-    #endif
     private var latencies=[Int]()
     private var now:TimeInterval {ProcessInfo.processInfo.systemUptime}
     private var app:UIApplication {UIApplication.shared}
@@ -190,7 +185,7 @@ import AVFAudio
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
         guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
-        _=await driver.issue(.open(SoriBrand.name),app:own,before:now+3)
+        _=await driver.issue(.open("Mobile Dive"),app:own,before:now+3)
     }
     func dismissError(){fault=nil;status="";checked=false}
     func clear(){guard phase == .idle else {return};dismissError();lastAnswer=nil}
@@ -243,7 +238,7 @@ import AVFAudio
         fault=problem
         guard problem != nil || path != nil else {return}
         report=(path ?? FlightPath()).report(problem)
-        // The steps of a call belong only in this AI's own report.
+        // The words and steps of a call belong only in this AI's own report.
         if brain == .phone {report=MindReport.text(problem,connection:report)}
     }
 
@@ -253,8 +248,7 @@ import AVFAudio
         knownPhase=code
         let times=latencies.sorted()
         let readFailures=retiredReads.merging(driver?.readFailures ?? [:],uniquingKeysWith:+)
-        let commands=(session?.counters ?? [:]).merging(inputCounts,uniquingKeysWith:+)
-        let report:[String:Any]=["lookups":readFailures,"reconnections":recoveryCount,"commands":commands,"phase":code,"events":events,"taps":taps,"navigation":switches,
+        let report:[String:Any]=["lookups":readFailures,"reconnections":recoveryCount,"commands":session?.counters ?? [:],"phase":code,"events":events,"taps":taps,"navigation":switches,
             "frames":frames,"mic":session?.voice.deliveredFrames ?? 0,"dropped":session?.voice.droppedFrames ?? 0,
             "rejected":rejected,"seconds":activeSeconds,"views":Int(revision),
             "medianTapMS":times.isEmpty ? 0:times[times.count/2],"updated":Int(Date().timeIntervalSince1970)]
@@ -299,10 +293,10 @@ import AVFAudio
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
         phase = .waking;status="Starting the local connection…";todo=[];airplane=nil;fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
+        tapBegan=0;lastKoreanLine=nil
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
-        inputCounts.removeAll()
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
-        launched=now;started=0;lastContext=0;arriving=0;tapped=0;tapBegan=0;lastAudit=0;revision=0;pid=0
+        launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
         audit("opening")
         app.isIdleTimerDisabled=test // Auto-Lock would end a download or check.
         watchdog=Task{[weak self] in
@@ -731,7 +725,7 @@ import AVFAudio
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
-            case .review:self.notices.issue(SoriBrand.localized("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead."))
+            case .review:self.notices.issue("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead.")
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
@@ -740,19 +734,13 @@ import AVFAudio
         service.onError={ [weak self,weak service] reason in
             if let self,let service {self.dropped(id,service,reason,code:"service-end")}
         }
-        service.onHangup={ [weak self,weak service] in
-            guard let self,let service,self.ticket==id,self.session===service else {return}
-            self.finish(nil,code:"hangup")
-        }
-        service.onAsk={ [weak self,weak service] request in
-            guard let self,let service,self.session===service,self.ticket==id,self.phase == .live else {return false}
-            #if DEBUG
-            if self.draftTest {return false}
-            #endif
+        service.onHangup={ [weak self] in if self?.ticket==id {self?.finish(nil,code:"hangup")} }
+        service.onAsk={ [weak self] request in
+            guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
-            self.speak(SoriBrand.text("이 작업을 허용할까요? ", "Is this OK? ")+request.text)
+            self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
-            return self.ticket==id && self.session===service
+            return self.ticket==id
         }
         service.onAsked={ [weak self] request in
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
@@ -762,8 +750,8 @@ import AVFAudio
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
         }
-        service.perform={ [weak self,weak service] action in
-            guard let self,let service,self.session===service else {throw CancellationError()}
+        service.perform={ [weak self] action in
+            guard let self else {throw CancellationError()}
             return try await self.deliver(action,id:id)
         }
     }
@@ -792,7 +780,7 @@ import AVFAudio
         microphone.use(next.voice)
         wire(next,id)
         next.onConnected={ [weak self,weak next] in
-            guard let self,let next,self.session===next else {throw CancellationError()}
+            guard let self,let next else {throw CancellationError()}
             try self.check(id)
             self.revision &+= 1;self.changed=self.now
             next.changeView(self.revision,after:self.now-0.001)
@@ -852,7 +840,7 @@ import AVFAudio
         tell(top)
         supervise(id)
     }
-    /// Which app is in front, for the call. The log only says that it changed.
+    /// Without the app in front, a report of steps says little.
     private func tell(_ front:Int32) {
         guard brain == .phone,let driver else {return}
         (session as? RouterCall)?.front=""
@@ -870,18 +858,6 @@ import AVFAudio
               let capture,capture.latestFrame != nil,now-capture.lastAudioAt<2 else {return false}
         return true
     }
-    private func requestTouchRefresh() {
-        guard !recovery.paused else {return}
-        recovery.requestTouch()
-        pauseControls()
-    }
-    private func pauseControls() {
-        session?.fence()
-        recoveryCount+=1
-        notices.recovered()
-        notices.stalled()
-        audit("recovering")
-    }
     private func adopt(_ front:FlightScene,since start:Double,force:Bool=false) {
         guard let top=front.pid,top>0 else {return}
         lastContext=now
@@ -890,17 +866,6 @@ import AVFAudio
         guard top != pid || force else {return}
         let own=ProcessInfo.processInfo.processIdentifier
         if top != own,pid != own,now>=arriving {lastApp=nil}
-        // A renewed touch link needs new pixels, but a draft in the same
-        // app is still the same draft. Keep both replay and Return fences.
-        let sameApp=top==pid
-        if force,sameApp {
-            if lastKoreanLine?.ticket==ticket,lastKoreanLine?.view==revision {
-                lastKoreanLine?.view=revision &+ 1
-            }
-            if chatDraft?.ticket==ticket,chatDraft?.view==revision {
-                chatDraft?.view=revision &+ 1
-            }
-        }
         pid=top
         if top != own,!stuck {outside=top}
         tell(top)
@@ -908,9 +873,6 @@ import AVFAudio
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
         session?.changeView(revision,after:start)
-        // An echo of a still frame is allowed during ordinary switches.
-        // After a control outage it cannot establish a safe input target.
-        if force {session?.requireRecoveryFrame(sameApp:sameApp)}
     }
     private func supervise(_ id:UUID) {
         monitor=Task { [weak self] in
@@ -922,54 +884,34 @@ import AVFAudio
                 let wasPaused=self.recovery.paused
                 let action=self.recovery.step(at:self.now,lastValid:previous)
                 if !wasPaused && self.recovery.paused {
-                    self.pauseControls()
+                    self.session?.fence()
+                    self.recoveryCount+=1
+                    self.notices.recovered()
+                    self.notices.stalled()
+                    self.audit("recovering")
                 }
                 let front:FlightScene?
                 switch action {
                 case .poll:front=await driver.current(budget:2000)
                 case .reopenContext:front=await driver.reopenContext()
                 case .replaceDriver:
-                    guard !self.pending,self.canReconnect(id,driver) else {continue}
-                    // The system sheet may have closed since the last poll.
-                    // Try a fresh reader before opening a second connection.
-                    if self.recovery.touchFailures>0 {
-                        // The reader can be healthy while the paired touch
-                        // service is stale. Release it before changing links.
-                        await driver.releaseReader()
-                    } else if let fresh=await driver.reopenContext(),fresh.valid {front=fresh;break}
-                    guard self.canReconnect(id,driver) else {continue}
-                    if let fresh=await self.replaceDriver(id,old:driver) {front=fresh;break}
-                    // The new connection has released its reader. The original
-                    // paired route may now be able to see the active app again.
-                    guard self.canReconnect(id,driver) else {continue}
+                    if let next=await self.replaceDriver(id,old:driver) {front=next;break}
+                    // Keep input fenced until a fresh read on the original
+                    // connection succeeds. Stop wins over a late failure.
+                    guard !Task.isCancelled,self.ticket==id,self.phase == .live,self.driver===driver else {return}
+                    guard self.tunnel?.connected==true else {continue}
                     front=await driver.reopenContext()
                 }
-                guard self.ticket==id,let active=self.driver,!Task.isCancelled else {return}
-                await self.followFold(id,driver:active)
-                guard self.ticket==id,self.phase == .live,self.driver===active,
-                      self.app.isProtectedDataAvailable,!Task.isCancelled else {return}
-                if var front,front.valid {
+                guard self.ticket==id else {continue}
+                await self.followFold(id,driver:driver)
+                guard self.ticket==id else {continue}
+                if let front,front.valid {
                     let resumed=self.recovery.paused
                     if resumed {
-                        guard !self.pending,self.canReconnect(id,active),
-                              self.recovery.canCheckTouch(at:self.now) else {continue}
-                        let ready=await active.refreshTouch()
-                        guard self.canReconnect(id,active) else {continue}
-                        guard ready else {
-                            self.recovery.touchFailed(at:self.now)
-                            continue
-                        }
-                        // The app may have changed while opening touch. Only
-                        // a fresh foreground answer can re-enable input.
-                        guard let verified=await active.current(budget:2000),verified.valid,
-                              self.canReconnect(id,active) else {continue}
-                        front=verified
                         self.notices.recovered()
                     }
                     self.recovery.restored()
-                    // No picture from the outage authorizes a pending tap,
-                    // even if the same process is in front again.
-                    self.adopt(front,since:resumed ? self.now:previous,force:resumed)
+                    self.adopt(front,since:previous,force:resumed)
                 }
             }
         }
@@ -989,11 +931,6 @@ import AVFAudio
         session?.changeView(revision,after:since)
     }
 
-    private func canReconnect(_ id:UUID,_ old:FlightDriver)->Bool {
-        ticket==id && phase == .live && driver===old && !Task.isCancelled &&
-        app.isProtectedDataAvailable && tunnel?.connected==true
-    }
-
     /// Reuse only the already approved, still-connected local route. Never
     /// request pairing, start a new VPN or replay an action in the background.
     private func replaceDriver(_ id:UUID,old:FlightDriver) async ->FlightScene? {
@@ -1001,8 +938,9 @@ import AVFAudio
         let replacement=FlightDriver(names:old.names)
         let opened=await replacement.open(data,port:FlightPort.remembered() ?? FlightPort.usual)
         if opened.opening == .ready,old.pose?.folds == true {await replacement.readPose()}
-        guard opened.opening == .ready,canReconnect(id,old),
-              let front=await replacement.current(budget:2000),front.valid,canReconnect(id,old) else {
+        guard opened.opening == .ready,
+              ticket==id,!Task.isCancelled,let front=await replacement.current(budget:2000),
+              front.valid,ticket==id,phase == .live,driver===old,!Task.isCancelled else {
             await replacement.close()
             return nil
         }
@@ -1054,7 +992,7 @@ import AVFAudio
     /// different session or a hidden screen must stop the request immediately.
     private func koreanFront(_ driver:FlightDriver,id:UUID,view:UInt64,frontPID:Int32) async throws ->Bool {
         func unchanged()->Bool {
-            guard ready(id),revision==view,pid==frontPID,self.driver===driver,
+            guard TypingLayout.current.id == TypingLayout.korean.id,ready(id),revision==view,pid==frontPID,self.driver===driver,
                   let image=capture?.latestFrame else {return false}
             return ScreenFrame.hasContrast(image)
         }
@@ -1075,13 +1013,13 @@ import AVFAudio
     /// Never send Return or fall back to a second method on an ambiguous tap.
     private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32) async throws ->FlightDriver.Delivery {
         guard let driver,let capture,let service=session else {return .changed}
-        let stopAt=now+min(35,7+Double(keys.keys.count)*0.55)
+        let stopAt=now+min(300,10+Double(keys.keys.count)*0.65)
         // Idle screen capture does not repeat a stable keyboard frame.
         // Keep the focus delay measured from the receipt, but admit a frame
         // captured after the tap began and before its receipt arrived.
-        var after=tapBegan>0 ? tapBegan:tapped
+        var after=tapBegan
         func current()->Bool {
-            ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
+            TypingLayout.current.id == TypingLayout.korean.id && ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
                 self.driver===driver && self.capture===capture && now<stopAt
         }
         func read(_ digits:Bool)->KoreanGrid? {
@@ -1103,206 +1041,131 @@ import AVFAudio
             let start=now
             let result=await driver.issueTimed(.tap(point.x,point.y),before:min(stopAt,now+0.65))
             if result.delivery == .changed {return .changed}
-            if result.delivery == .uncertain,ticket==id,self.driver===driver {
-                // A Korean key is a touch too. Pause without repeating this
-                // key or assuming an interrupted line was never typed.
-                requestTouchRefresh()
-            }
             guard result.delivery == .sent,current() else {return .uncertain}
             after=result.started ?? start
-            inputCounts["keyboard-taps",default:0]+=1
+            taps+=1
+            // Long entries are active work. The normal cancellation, app
+            // change and lack-of-media protections still apply on every tap.
+            askedAt=now
             try await Task.sleep(for:.milliseconds(85))
             return .sent
         }
         switch try await KoreanTyping(active:current,read:read,tap:tap).enter(keys) {
         case .noKeyboard:
-            inputCounts["no-grid",default:0]+=1
-            SoriInputIssue.last = .keyboard
+            SoriInputIssue.last = .noKeyboard
             return .changed
         case .wrongLayout:
-            inputCounts["no-korean",default:0]+=1
-            SoriInputIssue.last = .layout
+            SoriInputIssue.last = .wrongLayout
             return .changed
         case .unissued:
-            inputCounts["keyboard-unissued",default:0]+=1
-            SoriInputIssue.last = .waiting
+            SoriInputIssue.last = .destination
             return .changed
         case .interrupted:
-            inputCounts["keyboard-stopped",default:0]+=1
             SoriInputIssue.last = .interrupted
             return .uncertain
         case .sent:return .sent
         }
     }
 
+
+    /// Enter an entire Korean request under the same foreground lease. The
+    /// generic hardware path never sees its pieces, even after an interruption.
+    private func deliverKorean(_ raw:String,id:UUID) async throws -> Bool {
+        func stop(_ reason:SoriInputIssue)->Bool {
+            if ticket==id { SoriInputIssue.last=reason }
+            return refuse("Korean input stopped")
+        }
+        guard let line=KoreanLine(raw) else {
+            return stop(raw.contains(where: { $0.isNewline }) ? .singleLine : .characters)
+        }
+        guard ready(id),!pending,pid>0,let driver,let capture,let service=session,service.alive,
+              let image=capture.latestFrame,ScreenFrame.hasContrast(image) else {return stop(.destination)}
+        let view=revision, frontPID=pid, started=now, digest=line.text.hashValue
+        if let last=lastKoreanLine,last.ticket==id,last.pid==frontPID,last.digest==digest,
+           now-last.at<20 {return stop(.duplicate)}
+        pending=true
+        defer { if ticket==id {pending=false} }
+        let delay=tapped+0.2-now
+        if delay>0 {try await Task.sleep(for:.seconds(delay))}
+        let bundle = line.pasteCandidate && TypingLayout.pasteAllowed ? await driver.bundle(of:frontPID) : nil
+        let paste=line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed)
+        if !paste && line.keys == nil {
+            return stop(line.text.count>KoreanLine.keyboardLimit ? .length : .characters)
+        }
+        guard now-started<4,try await koreanFront(driver,id:id,view:view,frontPID:frontPID),
+              now-started<4,session===service,service.alive,self.capture===capture else {return stop(.destination)}
+        SoriInputIssue.last=nil
+        var dispatched=false
+        defer {
+            if dispatched,ticket==id {
+                lastKoreanLine=(id,frontPID,digest,now)
+            }
+        }
+        let outcome:FlightDriver.Delivery
+        if paste,let bundle {
+            // A captured keyboard is required even for opted-in pastes. A
+            // transport receipt alone cannot confirm iOS accepted the paste.
+            guard capture.lastFrameAt>tapBegan,let frame=capture.latestFrame,
+                  KoreanGrid.detect(frame,allowDigits:true) != nil else {return stop(.noKeyboard)}
+            dispatched=true
+            outcome=await driver.paste(line,in:bundle,before:min(started+4,now+0.65))
+        } else if let keys=line.keys {
+            dispatched=true
+            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID)
+        } else {return stop(.characters)}
+        dispatched = outcome != .changed
+        try check(id)
+        guard session===service,service.alive,self.driver===driver,ready(id),
+              revision==view,pid==frontPID else {return stop(.destination)}
+        guard outcome == .sent else {
+            return stop(SoriInputIssue.last ?? (dispatched ? .interrupted : .destination))
+        }
+        events+=1
+        return true
+    }
+
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id else {return false}
-        let line=brain == .skydive ? KoreanLine(command):nil
-        // Early refusals (inactive channel, blank screen, expired request)
-        // precede the input method and have not dispatched any characters.
-        if line != nil {SoriInputIssue.last = .waiting}
+        if brain == .skydive,case .text(let raw)=command,KoreanLine.candidate(command) {
+            return try await deliverKorean(raw,id:id)
+        }
         // An app too busy to say it is in front holds up the taps. Leaving it is
         // safe wherever the phone is, and often the only way on.
         func open()->Bool {command.navigation ? mediaReady(id):ready(id)}
-        guard open(),!pending,line != nil || FlightPolicy.supports(command),let driver,let capture,
+        guard open(),!pending,FlightPolicy.supports(command),let driver,let capture,
               let frame=capture.latestFrame,let service=session,service.alive else {
             return refuse("ready \(open()), busy \(pending), allowed \(FlightPolicy.supports(command)), controls \(driver != nil), picture \(capture?.latestFrame != nil), call \(session?.alive == true)")
         }
         pending=true
         defer {if self.ticket==id {pending=false}}
-        let origin=now,view=revision,frontPID=pid
+        let origin=now,view=revision
         guard ScreenFrame.hasContrast(frame) else {return refuse("the screen is blank or hidden")}
         let requested:String?
         if case let .open(name)=command {
-            var found=await driver.resolve(name)
-            if brain == .skydive,let alias=KoreanEntry.alias(name),
-               found==nil || (alias.bundle==KoreanEntry.chatGPT && found != alias.bundle) {
-                found=nil
-                for label in alias.labels {
-                    if let id=await driver.resolve(label),id==alias.bundle {found=id;break}
-                }
-            }
-            requested=found
+            requested=await driver.resolve(name)
             try check(id)
             guard requested != nil else {return refuse("no app has that name")}
         } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
-        #if DEBUG
-        if draftTest {
-            let target="com.iwilab.KakaoTalk"
-            guard brain == .skydive,lastKoreanLine?.ticket != id else {return refuse("draft check complete")}
-            if case .open=command {
-                guard switches==0,requested==target else {return refuse("only open the draft app once")}
-            } else {
-                guard switches==1,line != nil,await driver.bundle(of:frontPID)==target else {return refuse("only one paste in the draft app")}
-            }
-        }
-        #endif
-        let delay:TimeInterval
-        if command.types {
+        if command.types,now<tapped+0.2 {
             // A web page takes a moment to focus the field that was tapped.
             // Sent at once, the first letter was lost.
-            delay=0.35
-        } else if case .tap=command,brain == .skydive {
-            // Screen keys arrive as ordinary clicks. Leave time after lift
-            // even when a batch presses the same key twice.
-            delay=0.045
-        } else {
-            delay=0
-        }
-        let remaining=tapped+delay-now
-        if remaining>0 {
-            try await Task.sleep(for:.seconds(remaining))
-            guard let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {return refuse("the screen is blank or hidden")}
-        }
-        var entry:KoreanEntry?
-        var chatPaste=false
-        var draftTap=false
-        if let draft=chatDraft,draft.ticket==id,draft.view==view {
-            if case .enter=command {return refuse("use the visible send button")}
-            if case .tap=command {
-                guard let front=await driver.current(),front.valid,front.pid==frontPID,pid==frontPID else {
-                    return refuse("draft destination changed")
-                }
-                draftTap=true
-            }
-        }
-        if let line {
-            if let last=lastKoreanLine,last.ticket==id,last.view==view,last.digest==line.text.hashValue,now-last.at<20 {
-                SoriInputIssue.last = .interrupted
-                return refuse("repeated Korean line")
-            }
-            let destination=await driver.bundle(of:frontPID)
-            guard let route=KoreanEntry.choose(line.text,in:destination) else {
-                SoriInputIssue.last = KoreanEntry.limitExceeded(line.text) ? .length : .characters
-                inputCounts["unsupported-line",default:0]+=1
-                return refuse("unsupported Korean keyboard input")
-            }
-            #if DEBUG
-            if draftTest,destination != "com.iwilab.KakaoTalk" {return refuse("draft target lost")}
-            #endif
-            entry=route
-            chatPaste=destination==KoreanEntry.chatGPT
-            guard try await koreanFront(driver,id:id,view:view,frontPID:frontPID) else {
-                SoriInputIssue.last = .destination
-                return refuse("Korean input destination changed")
-            }
+            try await Task.sleep(for:.seconds(tapped+0.2-now))
         }
         try check(id)
         // The monitor follows the foreground app beside this. A switch it saw
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
-        let deadline=origin+(command.navigation ? 4.5:line != nil ? 4:1.55)
-        guard now<deadline,open(),revision==view,session===service,self.driver===driver,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
-        if line != nil || draftTap {
-            guard session===service,self.driver===driver,self.capture===capture,
-                  let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {
-                SoriInputIssue.last = .destination
-                return refuse("draft screen unavailable")
-            }
-        }
+        let deadline=origin+(command.navigation ? 4.5:1.55)
+        guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
-        let sent:FlightDriver.Delivery
-        if let line,let entry {
-            // Start the replay window at completion. A delayed keyboard that
-            // never received text must not consume the owner's next request.
-            var mayHaveTyped=true
-            defer {
-                if mayHaveTyped,ticket==id {
-                    lastKoreanLine=(id,view,line.text.hashValue,now)
-                    service.requireFreshFrame()
-                }
-            }
-            SoriInputIssue.last=nil
-            switch entry {
-            case .clipboard:
-                inputCounts["paste-attempt",default:0]+=1
-                sent=await driver.paste(line,before:deadline)
-                if chatPaste {
-                    // A paste receipt only describes dispatch. Never send from the
-                    // same packet, even when iOS might be asking for permission.
-                    chatDraft=(id,view)
-                }
-                if sent != .sent {SoriInputIssue.last = sent == .changed ? .waiting : .interrupted}
-                if sent == .sent {
-                    inputCounts["paste",default:0]+=1
-                    inputCounts["paste-chars",default:0]+=line.text.count
-                    inputCounts["paste-bytes",default:0]+=line.text.utf8.count
-                }
-            case .keyboard(let keys):
-                inputCounts["keyboard-attempt",default:0]+=1
-                sent=try await typeKorean(keys,id:id,view:view,frontPID:frontPID)
-                if sent == .sent {
-                    inputCounts["keyboard",default:0]+=1
-                    inputCounts["keyboard-chars",default:0]+=line.text.count
-                }
-            }
-            mayHaveTyped=sent != .changed
-        } else {
-            let result=await driver.issueTimed(command,app:requested,before:deadline)
-            sent=result.delivery
-            if case .tap=command, sent == .sent, ticket==id {tapBegan=result.started ?? 0}
-            if draftTap {
-                chatDraft=nil
-                service.fence()
-            }
-        }
+        let result=await driver.issueTimed(command,app:requested,before:deadline)
+        let sent=result.delivery
         try check(id)
-        guard sent == .sent else {
-            arriving=0
-            if sent == .uncertain,self.driver===driver {
-                // All fingers share a channel. Recover it without repeating
-                // a gesture that may already have reached the phone.
-                switch command {
-                case .tap,.hold,.drag:requestTouchRefresh()
-                default:break
-                }
-            }
-            return refuse("iOS controls answered \(sent)")
-        }
+        guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
         switch command {
-        case .tap:tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
-        case .hold:tapped=now;tapBegan=0;taps+=1
+        case .tap:tapBegan=result.started ?? origin;tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
+        case .hold:tapped=now;taps+=1
         default:break
         }
         guard command.navigation else {return true}
@@ -1331,7 +1194,7 @@ import AVFAudio
         frontWatch?.cancel()
         frontWatch=nil
         if !checking {
-            let message = code=="quiet" ? SoriBrand.localized("The call ended after 2 minutes without a request.") : reason.map(SoriFault.message)
+            let message = code=="quiet" ? "The call ended after 2 minutes without a request." : reason?.message
             notices.finish(message)
         }
         voice.finish()
@@ -1442,10 +1305,10 @@ import AVFAudio
         if let fault=missing {
             // Control Center doesn't open the app or show why nothing happened.
             if live.signedIn && !live.sharingReady && fault != .pairSaved {
-                live.tell(SoriBrand.text("소리다이브 앱에서 통화 시작을 누르고 화면과 음성 공유에 동의해 주세요.",
-                                         "Tap Start a Call in SoriDive to allow screen and voice sharing first."))
+                live.tell(SoriSharing.text("소리다이브 앱에서 통화 시작을 누르고 화면과 음성 공유에 동의해 주세요.",
+                                           "Open SoriDive and start a call to allow screen and voice sharing first."))
             } else {
-                live.tell(fault == .microphone ? SoriFault.message(fault) : SoriBrand.localized("Open Mobile Dive and finish setup first."))
+                live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
             }
             throw fault
         }

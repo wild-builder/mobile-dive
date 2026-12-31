@@ -1,3 +1,4 @@
+// Modified by Wild Builder to protect user privacy.
 import BackgroundTasks
 import CoreGraphics
 import Foundation
