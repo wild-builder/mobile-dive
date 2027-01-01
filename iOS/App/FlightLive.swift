@@ -95,6 +95,8 @@ import AVFAudio
     private var recovery=ControlRecovery()
     private var recoveryCount=0
     private var retiredReads=[String:Int]()
+    private var startupRepairAttempted=false
+    private var dragCounts=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
     private var latencies=[Int]()
     private var now:TimeInterval {ProcessInfo.processInfo.systemUptime}
@@ -457,7 +459,9 @@ import AVFAudio
         knownPhase=code
         let times=latencies.sorted()
         let readFailures=retiredReads.merging(driver?.readFailures ?? [:],uniquingKeysWith:+)
-        let report:[String:Any]=["lookups":readFailures,"reconnections":recoveryCount,"commands":session?.counters ?? [:],"phase":code,"events":events,"taps":taps,"navigation":switches,
+        let report:[String:Any]=["lookups":readFailures,"startupRepairAttempted":startupRepairAttempted,
+            "drags":dragCounts,"reconnections":recoveryCount,"commands":session?.counters ?? [:],
+            "phase":code,"events":events,"taps":taps,"navigation":switches,
             "frames":frames,"mic":session?.voice.deliveredFrames ?? 0,"dropped":session?.voice.droppedFrames ?? 0,
             "rejected":rejected,"seconds":activeSeconds,"views":Int(revision),
             "medianTapMS":times.isEmpty ? 0:times[times.count/2],"updated":Int(Date().timeIntervalSince1970)]
@@ -501,7 +505,7 @@ import AVFAudio
         supportStep = prepare ? .checking : .idle
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
         phase = .waking;status="Starting the local connection…";todo=[];airplane=nil;fault=nil;lastAnswer=nil
-        retiredReads.removeAll();recoveryCount=0
+        retiredReads.removeAll();recoveryCount=0;startupRepairAttempted=false;dragCounts.removeAll()
         tapBegan=0;lastKoreanLine=nil
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
@@ -521,7 +525,11 @@ import AVFAudio
             waitActive:{[weak self] in try await self?.waitActive(id,limit:$0)},
             say:{[weak self] in self?.status=$0},
             leaveCellular:prepare ? nil : {[weak self] in try await self?.leaveCellular(id,path:path)},
-            renewed:{[weak self] in self?.tunnel=$0;self?.driver=$1}))
+            renewed:{[weak self] route,driver in
+                guard let self,self.ticket==id else {return}
+                self.retiredReads.merge(self.driver?.readFailures ?? [:],uniquingKeysWith:+)
+                self.tunnel=route;self.driver=driver
+            }))
         connector=opener
         call=Task{
             do {
@@ -553,6 +561,7 @@ import AVFAudio
                     guard signedIn else {throw CancellationError()}
                     // While the owner chooses what to share, so that the first
                     // tap and the first app to open don't wait.
+                    status="Preparing screen sharing…"
                     let ready=opener.driver
                     var pose=await ready.readPose()
                     if pose==nil {pose=await ready.readPose()}
@@ -563,7 +572,9 @@ import AVFAudio
                     path.mark("picker")
                     present(id)
                 }
-            } catch is CancellationError {if ticket==id {stop()}}
+            } catch is CancellationError {
+                if ticket==id {interruptedStart()}
+            }
             catch is SupportOffer {
                 guard ticket==id else {return}
                 readyForLogin=false
@@ -580,8 +591,10 @@ import AVFAudio
                 if problem == .pairingRejected {needsPairing=true;path.mark("pairing-rejected")}
                 let setup=preparing || (40...59).contains(problem.code)
                 if setup || problem.fix != .retry {readyForLogin=false}
-                if problem.passes,tries<3,app.applicationState == .active {tries+=1;follow = .retry}
-                finish(problem,code:setup ? "setup-stopped" : (knownPhase=="connected" ? "context-unavailable":"connection-failed"))
+                if !startupRepairAttempted,problem.passes,tries<3,app.applicationState == .active {tries+=1;follow = .retry}
+                let failure = problem == .foreground ? "context-unavailable" :
+                    (startupRepairAttempted ? "control-restore-failed":"connection-failed")
+                finish(problem,code:setup ? "setup-stopped" : failure)
             }
         }
     }
@@ -594,7 +607,7 @@ import AVFAudio
         audit("connected")
         status="Checking controls…"
         guard try await verifySupport(id,data:data,connector:connector,path:path,files:files,afterInstall:afterInstall) else {return}
-        try await verifyFront(id,control:connector.driver,path:path)
+        try await verifyFront(id,control:connector.driver,path:path,pairing:checking ? nil:data)
         if restoreData {
             path.mark("waiting-on")
             status="";todoNow=2
@@ -605,7 +618,7 @@ import AVFAudio
             status="Verifying the connection…"
             try await waitActive(id,limit:6)
             guard connector.route.connected else {path.mark("route-down");throw FlightFault.vpnLost}
-            try await verifyFront(id,control:connector.driver,path:path)
+            try await verifyFront(id,control:connector.driver,path:path,pairing:checking ? nil:data)
             path.mark("restored")
         }
     }
@@ -758,20 +771,56 @@ import AVFAudio
         }
     }
 
-    private func verifyFront(_ id:UUID,control:FlightDriver,path:FlightPath) async throws {
+    private func interruptedStart() {
+        let code = !app.isProtectedDataAvailable ? "locked" :
+            (app.applicationState == .active ? "start-interrupted":"start-inactive")
+        finish(nil,code:code)
+    }
+
+    /// Only the normal in-app preflight passes pairing bytes. Once sharing
+    /// starts, neither a new link nor a replay is allowed on this path.
+    private func verifyFront(_ id:UUID,control initial:FlightDriver,path:FlightPath,pairing:Data?=nil) async throws {
         try check(id)
         let own=ProcessInfo.processInfo.processIdentifier
+        var control=initial
+        if pairing != nil {status="Checking the active app…"}
+        path.mark("context-check")
         var front=await control.current(budget:3800)
-        // A stalled reader is separate from the link, and iOS can hold on to an
-        // old answer. Ask again on a new channel before believing either.
-        // A missing answer gets the full backoff. Reopen only our own reader.
+        var stalled=0,renewed=false
+        // Preserve the existing bounded backoff. Replace one reader retry
+        // with one full connection when even a fresh reader cannot reply.
         for (index,pause) in [0,400,900,1500,2500].enumerated() {
             try check(id)
             if front?.valid==true,front?.pid==own || index>2 {break}
-            path.mark("context-retry",note:front?.valid==true ? "other":front?.reason)
-            try await Task.sleep(for:.milliseconds(pause))
-            try check(id)
-            front=await control.reopenContext()
+            let reason=front?.valid==true ? "other":front?.reason
+            path.mark("context-retry",note:reason)
+            stalled=["timeout","foreground","ax-connect","ax-closed","ax-handshake","ax-unavailable"].contains(reason ?? "") ? stalled+1:0
+            if pairing != nil {status="Waiting for iOS to respond…"}
+            if stalled>=2,!startupRepairAttempted,let pairing,let connector,
+               connector.driver===control,driver===control,
+               path.kind == .wifi || path.kind == .offline {
+                guard app.applicationState == .active,sharingReady,signedIn else {throw CancellationError()}
+                startupRepairAttempted=true
+                status="Restoring iPhone controls…"
+                path.mark("control-restore",note:reason)
+                try await connector.restoreControls(pairing)
+                try check(id)
+                control=connector.driver
+                guard driver===control,app.applicationState == .active,sharingReady,signedIn else {throw CancellationError()}
+                let state=await control.support()
+                try check(id)
+                path.mark(state.stage)
+                guard state == .ready else {throw state.fault(afterInstall:false) ?? FlightFault.inventory}
+                guard connector.route.connected else {throw FlightFault.vpnLost}
+                renewed=true
+                status="Checking the active app…"
+                path.mark("context-recheck")
+                front=await control.current(budget:3800)
+            } else {
+                try await Task.sleep(for:.milliseconds(pause))
+                try check(id)
+                front=await control.reopenContext()
+            }
         }
         try check(id)
         guard let front,front.valid else {
@@ -780,6 +829,11 @@ import AVFAudio
             // A restart now would throw that away.
             if PhoneMind.shared.again != nil {fault.steps.insert("Wait until the AI is set up. **Settings › Your AI** shows how far it is.",at:0)}
             throw fault
+        }
+        if renewed {
+            guard app.applicationState == .active,driver===control,sharingReady,signedIn else {throw CancellationError()}
+            guard tunnel?.connected==true else {throw FlightFault.vpnLost}
+            path.mark("control-restored")
         }
         guard front.pid != own else {stranger=nil;path.mark("front");return}
         // iOS itself says this app is active, which a stale lookup can't undo.
@@ -826,7 +880,7 @@ import AVFAudio
         throw FlightFault.panelOpen
     }
     private func present(_ id:UUID,fromControl:Bool=false){
-        guard sharingReady else {stop();return}
+        guard sharingReady else {finish(nil,code:"consent-missing");return}
         let service=dial(), sound=microphone
         if let previous=approvedRestart,let rtc=service as? PhoneSession {
             rtc.resumeAfterHold(from:previous)
@@ -920,7 +974,7 @@ import AVFAudio
                     self.audit("connecting")
                     guard self.sharingReady else { throw CancellationError() }
                     try await service.connect(account:self.account,capture:screen,earlier:nil)
-                } catch is CancellationError {if self.ticket==id,!self.hold.blocked,self.session===service {self.stop()}}
+                } catch is CancellationError {if self.ticket==id,!self.hold.blocked,self.session===service {self.interruptedStart()}}
                 catch {
                     let failure=self.readable(error)
                     let code=self.knownPhase=="opening-home" ? "home-failed" :
@@ -1208,7 +1262,7 @@ import AVFAudio
     }
     private func tick(_ id:UUID){
         if !app.isProtectedDataAvailable {
-            if canPauseCall {locked()} else {stop();return}
+            if canPauseCall {locked()} else {finish(nil,code:"locked");return}
         }
         if hold.blocked {
             if hold.expired(at:SoriHold.time) {finish(nil,code:"pause-timeout");return}
@@ -1404,6 +1458,12 @@ import AVFAudio
 
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id,callHold == .running else {return false}
+        // Count drag outcomes separately from scroll requests. A delivered
+        // gesture is not proof that the destination scrolled.
+        func drag(_ outcome:String) {
+            if case .drag=command {dragCounts[outcome,default:0]+=1}
+        }
+        drag("requested")
         if brain == .skydive,case .text(let raw)=command,KoreanLine.candidate(command) {
             return try await deliverKorean(raw,id:id)
         }
@@ -1412,13 +1472,14 @@ import AVFAudio
         func open()->Bool {command.navigation ? mediaReady(id):ready(id)}
         guard open(),!pending,FlightPolicy.supports(command),let driver,let capture,
               let frame=capture.latestFrame,let service=session,service.alive else {
+            drag(pending ? "busy" : !FlightPolicy.supports(command) ? "policy" : !open() ? "unready":"unavailable")
             return refuse("ready \(open()), busy \(pending), allowed \(FlightPolicy.supports(command)), controls \(driver != nil), picture \(capture?.latestFrame != nil), call \(session?.alive == true)")
         }
         pending=true
         let epoch=holdEpoch
         defer {if self.ticket==id,holdEpoch==epoch {pending=false}}
         let origin=now,view=revision
-        guard ScreenFrame.hasContrast(frame) else {return refuse("the screen is blank or hidden")}
+        guard ScreenFrame.hasContrast(frame) else {drag("hidden");return refuse("the screen is blank or hidden")}
         let requested:String?
         if case let .open(name)=command {
             requested=await driver.resolve(name)
@@ -1435,12 +1496,17 @@ import AVFAudio
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:1.55)
-        guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
+        guard now<deadline,open(),revision==view,service.alive else {drag("stale");return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
         let result=await driver.issueTimed(command,app:requested,before:deadline)
         let sent=result.delivery
         try check(id)
         guard holdEpoch==epoch,callHold == .running,session===service else {return false}
+        switch sent {
+        case .sent:drag("delivered")
+        case .changed:drag("changed")
+        case .uncertain:drag("uncertain")
+        }
         guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
         switch command {
@@ -1467,7 +1533,10 @@ import AVFAudio
         service.changeView(revision,after:moved ? issued : capture.lastFrameAt-0.001)
         return true
     }
-    func stop(){follow=nil;tries=9;finish(nil,code:"stopped")}
+    func stop(){
+        follow=nil;tries=9
+        finish(nil,code:phase == .waking || phase == .sharing || phase == .connecting ? "start-cancelled":"stopped")
+    }
     private func finish(_ reason:FlightFault?,code:String,restartFromHold:Bool=false){
         guard phase != .idle && phase != .stopping else {return}
         let grace=app.beginBackgroundTask(withName:"Close local control")
@@ -1674,7 +1743,7 @@ extension FlightLive {
                 await closing?.value
             }
         } catch {
-            if ticket==id {stop()}
+            if ticket==id {interruptedStart()}
             await screen?.stop()
             await closing?.value
             throw error

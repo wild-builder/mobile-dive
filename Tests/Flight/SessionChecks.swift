@@ -82,6 +82,7 @@ import zlib
     static func main() async throws {
         try await checkStartupSignals()
         try await TestSession.checkCallPause()
+        try await TestSession.checkWheelPackets()
         var recovery=ControlRecovery()
         precondition(recovery.step(at:2,lastValid:0) == .poll && !recovery.paused)
         // A slow lookup alone never pauses input. Replacing the connection does.
@@ -584,6 +585,54 @@ typealias PhoneSession = TestSession
 final class StubTrack {var isEnabled=false}
 final class StubAudio {var enabled=false}
 extension TestSession {
+    static func checkWheelPackets() async throws {
+        let sim=TestSession()
+        let initial=SessionChecks.sample([("Initial page",0.5)])
+        let next=SessionChecks.sample([("Next page",0.35)])
+        sim.frame=initial
+        sim.present()
+        let arrival=sim.now
+        let move:[String:Any]=["type":"computer.move","x":["absolute":360],"y":["absolute":742]]
+        let wheel:[String:Any]=["type":"computer.scroll","x":0,"y":-8]
+        func packet(_ rows:[(String,[String:Any])],at time:Double) async throws {
+            let updates=rows.map{["op":"ready","command_id":$0.0,"command":$0.1] as [String:Any]}
+            let bytes=try JSONSerialization.data(withJSONObject:["type":"computer.commands","updates":updates])
+            try await sim.handle(Incoming(bytes:bytes,arrival:time))
+        }
+        sim.perform={ [unowned sim] action in
+            guard case let .drag(_,y,_,v,_)=action else {preconditionFailure("stale non-scroll input")}
+            precondition(y>v && y<0.7)
+            let ok=try await sim.deliver(action,id:sim.ticket)
+            if sim.events==2 {sim.frame=next}
+            sim.lastFrameAt=sim.now
+            return ok
+        }
+        // A split packet can arrive during the preceding stroke. Duplicate
+        // command IDs, a fourth stroke and a stale click must never execute.
+        try await packet([("p1",move),("s1",wheel)],at:arrival)
+        let lift=sim.movedAt
+        precondition(lift>arrival)
+        let during=(sim.motionCutoff+lift)/2
+        precondition(!sim.motionAdmits(during,at:lift+0.01))
+        precondition(sim.motionAdmits(during,at:lift+0.12))
+        try await packet([("p2",move),("s2",wheel)],at:during)
+        try await packet([("s2",wheel),("s3",wheel),("s4",wheel),("bad",SessionChecks.click)],at:during)
+        precondition(sim.events==3 && sim.taps==0 && sim.counters["wheel-request"]==4)
+        precondition(sim.dragCounts["delivered"]==3 && sim.counters["wheel-fail-limit"]==1)
+        precondition(sim.counters["motion-content-same"]==2 && sim.counters["motion-content-changed"]==1)
+        precondition(sim.counters["motion-no-fresh-frame"]==3)
+        precondition(sim.receipts["bad"]?["status"] as? String=="failed")
+        // A zero x delta is not an independent target after a bad move.
+        sim.present()
+        try await packet([("outside",["type":"computer.move","x":800,"y":640]),("noTarget",wheel)],at:sim.now)
+        precondition(sim.events==3 && sim.counters["wheel-fail-fenced"]==1)
+        sim.present()
+        sim.driver!.result = .uncertain
+        try await packet([("uncertain",wheel)],at:sim.now)
+        precondition(sim.dragCounts["uncertain"]==1 && sim.events==3 && sim.counters["wheel-fail-delivery"]==1)
+        print("PASS split wheel packets, delivery and content counters, stale click, burst limit and uncertain delivery")
+    }
+
     static func checkCallPause() async throws {
         let call=TestSession()
         call.setUserMuted(false)
@@ -708,14 +757,16 @@ extension TestSession {
     var typingDiagnostics:SoriTypingSession? = SoriTypingSession()
     var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     var counters=[String:Int]()
+    var dragCounts=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
     var ended=false,active=true,alive=true,checking=false,pending=false
     var frame:CGImage?
+    var scrollCapture:TestSession? {self}
     var lastFrameAt=1e9,lastContext=0.0,arriving=0.0,tapped=0.0,changed=0.0
-    var movedAt=0.0,switchedAt=0.0,sent=[(captured:Double,at:Double)](),settled=0,confirmed=0
+    var movedAt=0.0,switchedAt=0.0,sent=[(captured:Double,at:Double)](),confirmed=0
+    var settled:Int {(counters["motion-updated-frame"] ?? 0)+(counters["motion-before-lift"] ?? 0)+(counters["motion-no-fresh-frame"] ?? 0)}
     let beat:AsyncStream<Void>.Continuation?=nil
-    func settle()async throws {settled+=1}
     func confirm(){confirmed+=1}
     var latestFrame:CGImage? {frame}
     var service:TestSession? {self}

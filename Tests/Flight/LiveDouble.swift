@@ -215,7 +215,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         let state = args[idx + 1]
         let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "recovering", "redialing", "muted", "hold-manual", "hold-locked", "hold-recovery", "hold-sharing", "reply", "interrupted"].contains(state)
         // One code, and the way out that fits the phone, as a call shows it.
-        let missing: [String: FlightFault] = ["fault-31-call": .notFound, "fault-31-restarted": .notFoundAfterRestart, "fault-31-vpn": .notFoundThroughVPN, "fault-31-offline": .notFoundOffline]
+        let missing: [String: FlightFault] = ["fault-31-call": .notFound, "fault-31-restarted": .notFoundAfterRestart, "fault-31-vpn": .notFoundThroughVPN, "fault-31-offline": .notFoundOffline, "fault-60-call": .foreground]
         if let same = missing[state] {
             UserDefaults.standard.set(true, forKey:"flight.completedSetup")
             fault = same
@@ -231,12 +231,23 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
             frozen = true
             return
         }
-        UserDefaults.standard.set(completed, forKey:"flight.completedSetup")
+        UserDefaults.standard.set(completed || state.hasPrefix("start-"), forKey:"flight.completedSetup")
         switch state {
         case "guest", "paired", "ready": break
         case "warming":
             phase = .waking
             status = "Starting the local connection…"
+        case "start-front", "start-wait", "start-restore", "start-picker":
+            phase = .waking
+            switch state {
+            case "start-front": status = "Checking the active app…"
+            case "start-wait": status = "Waiting for iOS to respond…"
+            case "start-restore": status = "Restoring iPhone controls…"
+            default: status = "Preparing screen sharing…"
+            }
+        case "start-call":
+            phase = .connecting
+            status = "Keep Mobile Dive open."
         case "sharing": phase = .sharing
         case "shared":
             phase = .connecting

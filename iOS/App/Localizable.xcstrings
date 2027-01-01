@@ -194,7 +194,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "iOS가 응답하지 않아 현재 화면에 열린 앱을 확인할 수 없어요."
+            "value": "iOS가 응답하지 않아 어떤 앱이 열려 있는지 확인할 수 없어요. 로그인과 페어링은 그대로 두세요."
           }
         }
       }
@@ -877,6 +877,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhone 제어 기능을 확인하고 있어요."
+          }
+        }
+      }
+    },
+    "Checking the active app…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 앱을 확인하고 있어요"
           }
         }
       }
@@ -4104,6 +4115,17 @@
         }
       }
     },
+    "Preparing screen sharing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면 공유를 준비하고 있어요"
+          }
+        }
+      }
+    },
     "Preparing your iPhone": {
       "extractionState": "manual",
       "localizations": {
@@ -4407,7 +4429,18 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone을 재시동하고 잠금을 푼 다음 **다시 시도**를 눌러 주세요."
+            "value": "iPhone을 완전히 껐다 켜세요. 잠금을 풀고 소리다이브를 다시 열어 연결을 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Restoring iPhone controls…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 제어를 복구하고 있어요"
           }
         }
       }
@@ -7246,6 +7279,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "대기 중"
+          }
+        }
+      }
+    },
+    "Waiting for iOS to respond…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 응답을 기다리고 있어요"
           }
         }
       }

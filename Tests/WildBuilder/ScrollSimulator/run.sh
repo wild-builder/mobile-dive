@@ -13,6 +13,8 @@ cp Tests/WildBuilder/ScrollSimulator/ScrollTests.swift "$d/Tests/"
 sourceFile() {
     if [[ "${SCROLL_BASELINE_81:-0}" == 1 ]]; then
         git show "wb-2.0-b81:iOS/App/$1.swift"
+    elif [[ "${SCROLL_BASELINE_82:-0}" == 1 ]]; then
+        git show "8e0790b079a1162edb785c5e70c38ba4c84c6af8:iOS/App/$1.swift"
     else
         cat "iOS/App/$1.swift"
     fi

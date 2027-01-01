@@ -98,7 +98,9 @@ struct PilotCursor {
     /// swipe across much of the screen means the next one.
     private static func swipe(_ from: CGPoint, _ to: CGPoint, _ time: TimeInterval) -> PilotAction {
         let way = to.y - from.y
-        guard time < 0.3, (0.4..<0.72).contains(abs(way)), abs(way) > 2 * abs(to.x - from.x) else { return .drag(from, to, time) }
+        // A deliberate in-content drag must not be expanded onto a fixed
+        // toolbar. Retain the page-turn assist for edge-origin flicks only.
+        guard !(0.30...0.70).contains(from.y), time < 0.3, (0.4..<0.72).contains(abs(way)), abs(way) > 2 * abs(to.x - from.x) else { return .drag(from, to, time) }
         let up = way < 0, start = up ? from.y : 1 - from.y
         let end = max(start - 0.72, 0.12), begin = min(max(start, end + 0.72), 0.85)
         return .drag(CGPoint(x: from.x, y: up ? begin : 1 - begin), CGPoint(x: to.x, y: up ? end : 1 - end), time)
@@ -107,8 +109,14 @@ struct PilotCursor {
     /// Only for recovering from a rejected move. The regular decoder
     /// still checks the full command and both viewport bounds afterwards.
     static func independentScroll(_ body: [String: Any]) -> Bool {
-        guard body["type"] as? String == "computer.scroll" else { return false }
-        return ["x","y"].allSatisfy { name in
+        guard body["type"] as? String == "computer.scroll",
+              ["dx","dy","delta_x","delta_y","scroll_x","scroll_y","direction"].contains(where:{body[$0] != nil})
+        else { return false }
+        return absolutePoint(body)
+    }
+
+    static func absolutePoint(_ body: [String: Any]) -> Bool {
+        ["x","y"].allSatisfy { name in
             body[name] is NSNumber || (body[name] as? [String:Any])?["absolute"] is NSNumber
         }
     }
@@ -116,10 +124,16 @@ struct PilotCursor {
     // Keep input coordinates distinct from wheel deltas. Older calls used
     // just y for a vertical delta. Reject ambiguous or malformed inputs.
     private mutating func scroll(_ body: [String:Any]) throws -> PilotCommand {
+        func delta(_ field: Any?) -> Double? {
+            if let axis = field as? [String: Any], axis.count == 1 {
+                return number(axis["relative"])
+            }
+            return number(field)
+        }
         func component(_ names: [String]) throws -> Double? {
             let values = names.compactMap { body[$0] }
             guard !values.isEmpty else { return nil }
-            guard values.count == 1, let value = number(values[0]) else { throw Invalid.bounds }
+            guard values.count == 1, let value = delta(values[0]) else { throw Invalid.bounds }
             return value
         }
         let rawX = try component(["dx", "delta_x", "scroll_x"])
@@ -138,7 +152,16 @@ struct PilotCursor {
             default: throw Invalid.unsupported
             }
         } else if !anchored {
-            guard body["x"] == nil, let y = number(body["y"]) else { throw Invalid.bounds }
+            // Older wheel packets send y with an explicit zero x. A pair of
+            // nonzero pixel coordinates is not a scroll distance. A relative
+            // wheel vector has no pointer coordinates and needs no prior move.
+            guard let y = delta(body["y"]) else { throw Invalid.bounds }
+            if let x = body["x"] {
+                guard let value = delta(x),
+                      value == 0 || x is [String: Any] && body["y"] is [String: Any]
+                else { throw Invalid.bounds }
+                dx = value
+            }
             dy = y
         }
         guard dx != 0 || dy != 0 else { throw Invalid.bounds }

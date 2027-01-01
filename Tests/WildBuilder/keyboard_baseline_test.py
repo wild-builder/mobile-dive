@@ -25,7 +25,16 @@ class KeyboardBaseline(unittest.TestCase):
                         "iOS/Controls/CallIsland.swift", "iOS/App/App.swift", "iOS/App/CallControl.swift",
                         "iOS/App/Capture.swift", "iOS/App/GlideAccount.swift", "iOS/App/SoriHold.swift",
                         "iOS/App/LiveView.swift", "iOS/App/SoriCallPresentation.swift"})
+        allowed.add("iOS/App/FlightConnector.swift")
         self.assertEqual(set(changed) - allowed, set())
+        # The existing connection and pairing plan is unchanged outside the
+        # one foreground-only control restore method.
+        path = "iOS/App/FlightConnector.swift"
+        connector = (ROOT / path).read_text()
+        start = connector.index("    // SoriDive preflight recovery.")
+        end = connector.index("    private func fault()", start)
+        self.assertEqual(connector[:start] + connector[end:],
+                         subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT, text=True))
         # The post-pause session adds one flag to the dial request. Account
         # storage, access, renewal and pairing must still match the baseline.
         vault = "iOS/App/GlideAccount.swift"
@@ -37,7 +46,7 @@ class KeyboardBaseline(unittest.TestCase):
         self.assertIn("guard stage == .picker else { return }", capture)
         self.assertIn("guard stage == .starting, UIApplication.shared.isProtectedDataAvailable", capture)
         for name in ("KeyboardLayouts.json", "LaunchName.swift",
-                     "FlightPolicy.swift", "ControlRecovery.swift", "FlightConnector.swift",
+                     "FlightPolicy.swift", "ControlRecovery.swift",
                      "FlightModel.swift", "SelfPair.swift", "PrivacyInfo.xcprivacy", "SoriSharing.swift"):
             self.assertEqual((APP / name).read_bytes(), subprocess.check_output(
                 ["git", "show", f"{BASE}:iOS/App/{name}"], cwd=ROOT))

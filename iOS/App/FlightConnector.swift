@@ -82,6 +82,24 @@ import Foundation
         path.fact("Port",attempt.port==FlightPort.usual ? "usual":"moved")
     }
 
+    // SoriDive preflight recovery. Start a new paired session on the same
+    // verified port. Keep the owner's VPN, never sweep or request new pairing.
+    func restoreControls(_ pairing:Data) async throws {
+        try alive()
+        let port=finding.last.port
+        guard finding.last.opening == .ready,port != 0 else {throw FlightFault.foreground}
+        await driver.close()
+        try alive()
+        try await host.waitActive(3)
+        try alive()
+        guard path.kind == .wifi || path.kind == .offline else {throw FlightFault.foreground}
+        driver=FlightDriver()
+        host.renewed(route,driver)
+        let result=try await knock(port,pairing)
+        try alive()
+        guard result.opening == .ready else {throw fault()}
+    }
+
     private func fault()->FlightFault {
         finding.withoutWiFi=[.offline,.other].contains(path.kind)
         finding.throughVPN=route.shared

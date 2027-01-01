@@ -91,8 +91,14 @@ enum Gesture:Codable, Equatable {
         // Stay above bottom toolbars and below top chrome. A short upper
         // panel should keep the press inside that panel even for a long swipe.
         let short = ahead && covered
-        let start=min(max((ahead ? middle:1-middle)+min(far/2,short ? 0.13:0.35),
-                          0.12+min(far,short ? 0.09:0.3)),sideways ? 0.85:0.78)
+        let target = ahead ? middle : 1-middle
+        // A fixed banner owns the entire gesture if touch-down lands on it,
+        // even when the rest of the path is on the page. For an interior
+        // target keep touch-down in the middle band. A deliberately selected
+        // outer panel keeps its own lane instead of jumping to a different one.
+        let limit = sideways ? 0.85 : min(0.78,max(0.67,target))
+        let start=min(max(target+min(far/2,short ? 0.13:0.35),
+                          0.12+min(far,short ? 0.09:0.3)),limit)
         let end=max(start-far,0.12)
         func point(_ v:Double)->CGPoint {
             let v=ahead ? v:1-v

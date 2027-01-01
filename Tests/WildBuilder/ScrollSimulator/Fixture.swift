@@ -41,7 +41,9 @@ final class Reader: UIViewController {
             view.addSubview(scroll)
         }
         scroll.contentInsetAdjustmentBehavior = .never
-        // Real hit-testable bars catch a misplaced start before the scroll view can pan.
+        // A compact middle panel can sit between fixed controls and a bottom
+        // sheet. Both permanently intercept a drag whose first contact lands there.
+        let cover: CGFloat = ProcessInfo.processInfo.arguments.contains("--panel") ? 0.30 : 0.20
         for bottom in [false, true] {
             let band = UIView()
             band.backgroundColor = .secondarySystemBackground
@@ -49,7 +51,7 @@ final class Reader: UIViewController {
             view.addSubview(band)
             NSLayoutConstraint.activate([
                 band.widthAnchor.constraint(equalTo: view.widthAnchor),
-                band.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.20),
+                band.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: cover),
                 band.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 bottom ? band.bottomAnchor.constraint(equalTo: view.bottomAnchor)
                        : band.topAnchor.constraint(equalTo: view.topAnchor)

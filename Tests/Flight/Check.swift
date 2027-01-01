@@ -69,6 +69,49 @@ import XCTest
         button(talk, "flight.start")
     }
 
+    func testCallStartStages() {
+        for (key, stage, title) in [
+            ("warming", 1, "연결을 준비하고 있어요"),
+            ("start-front", 2, "현재 앱을 확인하고 있어요"),
+            ("start-wait", 2, "iOS 응답을 기다리고 있어요"),
+            ("start-restore", 2, "기기 제어를 복구하고 있어요"),
+            ("start-picker", 3, "화면 공유를 준비하고 있어요"),
+            ("start-call", 4, "통화를 연결하고 있어요")
+        ] {
+            let app = open("--test-paired", "--test-signed-in", "--test-preview", key,
+                           "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+            defer { app.terminate() }
+            visible(app, title)
+            let progress = app.descendants(matching: .any)["flight.startProgress"].firstMatch
+            XCTAssertEqual(progress.value as? String, "총 4단계 중 \(stage)단계")
+            XCTAssertFalse(app.buttons["flight.start"].exists)
+            XCTAssertFalse(app.buttons["flight.mute"].exists)
+            if key == "start-restore" {
+                capture(app, key)
+                let cancel = button(app, "flight.stop")
+                XCTAssertEqual(cancel.label, "연결 취소")
+                cancel.tap()
+                button(app, "flight.start")
+                XCTAssertFalse(progress.exists)
+                XCTAssertFalse(app.buttons["flight.fault.details"].exists)
+            }
+        }
+    }
+
+    func testForegroundTimeoutAfterSetup() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "fault-60-call",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        visible(app, "iPhone을 재시동해야 해요")
+        XCTAssertTrue(button(app, "flight.fault.details").label.contains("MD-60"))
+        XCTAssertFalse(app.buttons["flight.repair"].exists)
+        XCTAssertFalse(app.buttons["flight.stop"].exists)
+        button(app, "flight.start")
+        capture(app, "start-fault")
+        button(app, "flight.dismiss").tap()
+        visible(app, "무엇을 도와드릴까요?")
+    }
+
     func testMutePauseAndResume() {
         let app = open("--test-paired", "--test-signed-in", "--test-preview", "listening",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")

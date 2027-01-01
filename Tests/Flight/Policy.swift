@@ -15,6 +15,11 @@ import Foundation
         let again=try stroke(["dy":-8])
         precondition(abs(panel.0.x-0.65)<0.001 && abs(panel.0.y-0.585)<0.001 && panel.0.y>panel.1.y)
         precondition(again.0==panel.0 && again.1==panel.1)
+        for fields: [String:Any] in [["x":0,"y":-8],["x":["relative":0],"y":["relative":-8]],
+                                      ["dx":["relative":0],"dy":["relative":-8]]] {
+            let next=try stroke(fields)
+            precondition(next.0==panel.0 && next.1==panel.1)
+        }
         let row=try stroke(["dx":-8,"x":360,"y":640])
         precondition(row.0.y==row.1.y && row.0.x>row.1.x)
         let top=try stroke(["delta_y":-20,"x":360,"y":142])
@@ -33,7 +38,8 @@ import Foundation
         cursor=cursor.idle
         for bad:[String:Any] in [["dy":true],["dy":"8"],["dx":0,"dy":0],["dy":-8,"x":720],
             ["dy":-8,"y":["relative":-2]],["dy":-8,"direction":"up"],["dy":-8,"scroll_y":8],
-            ["x":300,"y":600],["direction":"diagonal"],["direction":"down","amount":0],
+            ["x":300,"y":600],["x":false,"y":-8],["x":0,"y":["absolute":8]],
+            ["dy":["relative":-8,"absolute":5]],["dy":["relative":true]],["direction":"diagonal"],["direction":"down","amount":0],
             ["type":"computer.press","key":"space"]] {
             precondition((try? stroke(bad))==nil)
         }
@@ -115,10 +121,25 @@ import Foundation
             return (a, b)
         }
         let whole = try scroll(0, -20, at: 0.51), chat = try scroll(0, -20, at: 0.4), up = try scroll(0, 20, at: 0.4), edge = try scroll(0, 20, at: 0.99)
-        precondition(abs(whole.0.y - 0.78) < 0.001 && abs(whole.1.y - 0.12) < 0.001)
-        precondition(chat.0.y < 0.56 && chat.0.y - chat.1.y > 0.4 && up.0.y >= 0.149 && up.1.y - up.0.y > 0.6 && edge.1.y - edge.0.y > 0.29)
+        precondition(abs(whole.0.y - 0.67) < 0.001 && abs(whole.1.y - 0.12) < 0.001)
+        precondition(chat.0.y < 0.56 && chat.0.y - chat.1.y > 0.4 && up.0.y >= 0.32 && up.1.y - up.0.y > 0.54 && edge.1.y - edge.0.y > 0.29)
+        for middle in [0.4, 0.42, 0.5, 0.58, 0.65] {
+            for dy in [-20.0,-8.0,-2.0,2.0,8.0,20.0] {
+                let (touch,lift)=try scroll(0,dy,at:middle)
+                precondition((0.31...0.69).contains(touch.y) && (touch.y-lift.y)*dy < 0)
+                precondition(abs(touch.y-lift.y) >= (abs(dy)==2 ? 0.089 : 0.26))
+            }
+        }
         let pixels = try scroll(0, 120, at: 0.5), row = try scroll(-20, 0, at: 0.2)
         precondition(abs(pixels.1.y - pixels.0.y - 120.0 / 1280) < 0.001 && row.0.y == 0.2 && row.1.y == 0.2 && row.0.x - row.1.x > 0.69)
+        // A direct drag fallback inside a panel must start where requested.
+        for (start,finish) in [(0.65,0.24),(0.35,0.76)] {
+            var finger = PilotCursor(width:720,height:1280)
+            guard case .action(.drag(let a,let b,_)) = try finger.decode([
+                "type":"computer.drag", "from":["x":360.0,"y":start*1280],
+                "to":["x":360.0,"y":finish*1280]], now:1) else { preconditionFailure() }
+            precondition(abs(a.y-start)<0.001 && abs(b.y-finish)<0.001)
+        }
         // A full-screen video turns once the finger is past the middle. A slow drag ends where it was told to.
         for (seconds, end) in [(0.05, 0.12), (0.5, 0.229)] {
             var finger = PilotCursor(width: 720, height: 1280)

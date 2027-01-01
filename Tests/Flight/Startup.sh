@@ -15,18 +15,29 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, startsOffline, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled, slowForeground, consentMissing }
+enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, startsOffline, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled, slowForeground, consentMissing,
+    repairOK, ownerCancel, repairMixed, repairTimeout, repairChannel, repairCancel, repairLock, repairLost, repairFailed,
+    repairServices, repairDenied, repairCellular, repairOnce, skipCheck, lateConsent }
+extension Scenario {
+    var stalled:Bool {
+        switch self {
+        case .repairOK,.ownerCancel,.repairMixed,.repairTimeout,.repairChannel,.repairCancel,.repairLock,.repairLost,.repairFailed,
+             .repairServices,.repairDenied,.repairCellular,.repairOnce,.skipCheck,.lateConsent:return true
+        default:return false
+        }
+    }
+}
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum AirplaneChange {case on,off}
-enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
+enum State { case active, inactive, foregroundActive, idle, waking, sharing, connecting, denied, ok }
 struct GlideError:Error { var message:String;var account=false; init(_ s:String){message=s} }
 struct UIWindowScene {var activationState:State = .foregroundActive; var screen=Screen()}
 struct Screen {var bounds:CGRect = .zero}
 @MainActor struct MockApp {
     var isIdleTimerDisabled=false
     var applicationState:State {scenario == .departed && trace.contains("open") ? .inactive : .active }
-    var isProtectedDataAvailable:Bool {scenario != .locked}
+    var isProtectedDataAvailable:Bool {scenario != .locked && !(scenario == .repairLock && trace.contains("driver-off"))}
     var connectedScenes:[Any]=[UIWindowScene()]
 }
 @MainActor struct AVAudioApplication {
@@ -50,7 +61,7 @@ enum FlightPort {
 }
 @MainActor class FlightPath {
     enum Kind {case wifi,cellular,offline,other,unknown}
-    var kind:Kind = scenario == .startsOffline ? .offline : [.changing,.stillBlocked,.lostAfterRestore,.cellularCheck].contains(scenario) ? .cellular : .wifi
+    var kind:Kind = scenario == .startsOffline ? .offline : [.changing,.stillBlocked,.lostAfterRestore,.cellularCheck,.repairCellular].contains(scenario) ? .cellular : .wifi
     var stages:[String]=[]
     func fact(_ name:String,_ value:String){}
     func mark(_ stage:String,_ mask:Int = -3,note:String?=nil){
@@ -86,11 +97,19 @@ enum SessionNotices {static func requestIfNeeded()async{}}
 struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class FlightDriver {
     func installedImageStatus()async->Int32 {scenario == .invisibleImage ? 0 : 1}
-    func close()async {trace.append("driver-off")}
+    var readFailures:[String:Int] {scenario.stalled ? ["timeout":2]:[:]}
+    var closed=false
+    func close()async {
+        trace.append("driver-off")
+        closed=true
+        if scenario == .ownerCancel { try? await Task.sleep(for:.seconds(1)) }
+        if scenario == .repairCancel {withUnsafeCurrentTask{$0?.cancel()}}
+    }
     func prepare()async {}
     func readPose()async->ScreenPose? {nil}
     func support()async->FlightSupport {
         switch scenario {
+        case .repairServices where Self.attempt==2:return .missing
         case .inventoryFail: return .legacyInventory
         case .devOff: return .developerDisabled
         case .lateService:
@@ -127,6 +146,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     }
     static var attempt=0
     func open(_ data:Data,port:UInt16)async->FlightAttempt {
+        precondition(!closed && port>0)
         trace.append("open"); Self.attempt+=1
         let attempt=Self.attempt
         func result()->(FlightStage,FlightCause) {
@@ -134,6 +154,8 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
             case .changing,.startsOffline,.lostAfterRestore:return attempt<=2 ? (.dial,.refused):(.done,.none)
             case .stillBlocked,.refused,.cancelBeforeRetry,.cellularCheck:return (.dial,.refused)
             case .delayed:return attempt==1 ? (.dial,.timeout):(.done,.none)
+            case .repairFailed where attempt>1:return (.tunnel,.timeout)
+            case .repairDenied where attempt>1:return (.verify,.rejected)
             case .rejectedPair:return (.verify,.rejected)
             case .failureAfterVerify:return (.tunnel,.timeout)
             case .stalledOnce:return attempt==1 ? (.tunnel,.timeout):(.done,.none)
@@ -145,14 +167,24 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
         let r=result()
         return .at(r.0,r.1,port:port,ms:3)
     }
+    private func stalledRead()->FlightScene? {
+        precondition(!closed)
+        if scenario == .repairMixed && Self.reopened==0 {return FlightScene(valid:false,reason:"foreground")}
+        if Self.attempt==2 && [.repairOK,.repairMixed,.repairChannel,.repairOnce].contains(scenario) {
+            if scenario != .repairOnce || Self.reopened>=2 {return front()}
+        }
+        return FlightScene(valid:false,reason:scenario == .repairChannel ? "ax-handshake":"timeout")
+    }
     func current(budget:Int)async->FlightScene? {
         trace.append("context")
+        if scenario.stalled {return stalledRead()}
         if [.unknownContext,.readerStalled,.slowForeground].contains(scenario) || (scenario == .lostAfterRestore && trace.filter{$0=="context"}.count>1) {return nil}
         return front()
     }
     static var reopened=0
     func reopenContext()async->FlightScene? {
         trace.append("reopen");Self.reopened+=1
+        if scenario.stalled { return stalledRead() }
         // iOS held on to an old answer, and lets go of it on the second try.
         if scenario == .staleFront {return FlightScene(valid:true,pid:Self.reopened<2 ? 77:ProcessInfo.processInfo.processIdentifier)}
         return [.readerStalled,.wrongApp,.wrongAppAfter].contains(scenario) || scenario == .slowForeground && Self.reopened>3 ? front():nil
@@ -164,7 +196,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor enum PhoneMind {enum shared {static let again:Date?=nil}}
 @MainActor class RecoveryTunnel {
     func close()async->Bool {trace.append("route-off");return true}
-    var connected:Bool {scenario != .routeLost}
+    var connected:Bool {scenario != .routeLost && !(scenario == .repairLost && trace.contains("driver-off"))}
     let shared=false,displaced=false
     func progress()async->Int {0}
     func follow(_ port:UInt16)async {}
@@ -175,7 +207,8 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     }
 }
 @MainActor final class Startup {
-    var sharingReady = scenario != .consentMissing
+    var startupRepairAttempted=false,dragCounts=[String:Int]()
+    var sharingReady:Bool {scenario != .consentMissing && !(scenario == .lateConsent && trace.contains("reopen"))}
     var app=MockApp(), phase:State = .idle, signedIn = scenario != .signedOut, brain=Brain.skydive, signingIn=false, pending=false
     var airplane:AirplaneChange?;var checking=false,checked=false,restoreData=false,link:FlightPath?,connector:FlightConnector?
     enum Follow {case retry, prepare, start}
@@ -188,16 +221,21 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     var launched=0.0, started=0.0, arriving=0.0,tapped=0.0,lastContext=0.0, lastAudit=0.0, revision=0, pid=0
     var watchdog:Task<Void,Never>?, call:Task<Void,Never>?
     var now:Double {ProcessInfo.processInfo.systemUptime}
-    var status="",fault:FlightFault?,lastAnswer:String?, knownPhase="idle"
+    var statuses=[String]()
+    var status="" {didSet {statuses.append(status)}}
+    var fault:FlightFault?,lastAnswer:String?, knownPhase="idle"
     func explain(_ problem:FlightFault?){fault=problem}
     func tick(_ id:UUID){ticks+=1}
     func audit(_ s:String){knownPhase=s;trace.append(s)}
     func present(_ id:UUID){trace.append("present");watchdog?.cancel()}
     func askFirst(_ id:UUID,path:FlightPath){preconditionFailure("only Control Center asks first")}
-    func finish(_ problem:FlightFault?,code:String){fault=problem;audit(code);watchdog?.cancel()}
-    func stop(){finish(nil,code:"stop")}
+    func finish(_ problem:FlightFault?,code:String){
+        fault=problem;audit(code);watchdog?.cancel()
+        if code=="start-cancelled" {ticket=UUID();call?.cancel()}
+    }
 SWIFT
 sed -n '/^    func start(){/,/^    private func present(_ id:UUID/p' iOS/App/FlightLive.swift | sed '$d' >> "$swiftfile"
+sed -n '/^    func stop(){$/,/^    }$/p' iOS/App/FlightLive.swift >> "$swiftfile"
 echo '}' >> "$swiftfile"
 cat iOS/App/StartGate.swift >> "$swiftfile"
 cat >> "$swiftfile" <<'SWIFT'
@@ -226,16 +264,21 @@ cat >> "$swiftfile" <<'SWIFT'
                 precondition(trace.isEmpty) // Cannot install without a previous offer.
                 c.supportStep = .offer
                 c.prepareControls()
-            } else if [.goodCheck,.missing,.staleImage,.ambiguousImage].contains(s) {
+            } else if [.goodCheck,.missing,.staleImage,.ambiguousImage,.skipCheck].contains(s) {
                 c.signedIn=false
                 c.checkConnection()
             } else {c.start()}
+            if s == .ownerCancel {
+                while !trace.contains("driver-off") && c.ticks<20 {try? await Task.sleep(for:.milliseconds(5))}
+                precondition(trace.last=="driver-off")
+                c.stop()
+            }
             if s == .cancelBeforeRetry {
                 while !trace.contains("open") {await Task.yield()}
                 c.call?.cancel()
             }
             await c.call?.value
-            precondition(c.needsPairing == (s == .rejectedPair))
+            precondition(c.needsPairing == (s == .rejectedPair || s == .repairDenied))
             // Setup tries again by itself for what often passes, never for
             // what needs the owner, and not after it was cancelled.
             let again:Set<Scenario>=[.refused,.stillBlocked,.failureAfterVerify,.routeFails,.routeLost]
@@ -248,7 +291,38 @@ cat >> "$swiftfile" <<'SWIFT'
                 precondition(c.checked == trace.contains("discard"))
                 try? FileManager.default.removeItem(at:url)
             }
-            if setup.contains(s) {
+            if s.stalled {
+                let marks=c.link!.stages
+                let attempted = ![.skipCheck,.repairCellular,.lateConsent].contains(s)
+                let success = [.repairOK,.repairMixed,.repairChannel,.repairOnce].contains(s)
+                precondition(c.startupRepairAttempted==attempted && c.follow==nil && c.tries==(s == .ownerCancel ? 9:0))
+                precondition(marks.filter{$0=="control-restore"}.count==(attempted ? 1:0))
+                precondition(marks.contains("control-restored")==success)
+                precondition(trace.filter{$0=="pairing"}.count==1 && trace.filter{$0=="route"}.count==1)
+                precondition(!trace.contains("route-off") && !trace.contains("search") && !trace.contains("install"))
+                precondition(trace.filter{$0=="present"}.count==(success ? 1:0))
+                precondition(trace.filter{$0=="driver-off"}.count==(attempted ? 1:0))
+                precondition(c.statuses.contains("Restoring iPhone controls…")==attempted)
+                precondition(c.statuses.contains("Waiting for iOS to respond…") == (s != .skipCheck))
+                if FlightDriver.attempt==1 {precondition(c.retiredReads.isEmpty)}
+                if success {
+                    precondition(c.driver === c.connector!.driver && !c.driver!.closed && c.fault==nil)
+                    precondition(c.retiredReads["timeout"]==2 && c.status=="Preparing screen sharing…")
+                    precondition(trace.prefix(9)==["opening","pairing","route","open","connected","context","reopen","driver-off","open"])
+                    precondition(marks.filter{$0=="services-ready"}.count==2 && marks.last=="picker")
+                } else {
+                    switch s {
+                    case .ownerCancel:precondition(trace.last=="start-cancelled" && FlightDriver.attempt==1)
+                    case .repairLock:precondition(trace.last=="locked" && FlightDriver.attempt==1)
+                    case .repairCancel,.lateConsent:precondition(trace.last=="start-interrupted" && FlightDriver.attempt==1)
+                    case .repairLost:precondition(c.fault == .vpnLost && FlightDriver.attempt==1)
+                    case .repairFailed:precondition(c.fault == .tunnel && trace.last=="control-restore-failed")
+                    case .repairServices:precondition(marks.last=="image-missing" && !c.prepared && c.fault == .inventory)
+                    case .repairDenied:precondition(c.fault == .pairingRejected)
+                    default:precondition(c.fault == .foreground && marks.last=="context-failed" && trace.last=="context-unavailable")
+                    }
+                }
+            } else if setup.contains(s) {
                 precondition(!trace.contains("present"))
                 precondition(trace.filter{$0=="install"}.count<=1)
                 // The download never waits behind our own VPN.
@@ -317,13 +391,13 @@ cat >> "$swiftfile" <<'SWIFT'
                 case .stale:precondition(trace.filter{$0=="open"}.count==1 && c.fault==FlightFault.identity)
                 case .failureAfterVerify:precondition(trace.filter{$0=="open"}.count==3 && trace.filter{$0=="route"}.count==3 && c.fault==FlightFault.tunnel)
                 case .developerOff:precondition(!trace.contains("open") && c.fault==FlightFault.developerMode)
-                case .cancelBeforeRetry:precondition(trace.last=="stop" && trace.filter{$0=="open"}.count==1)
+                case .cancelBeforeRetry:precondition(trace.last=="start-interrupted" && trace.filter{$0=="open"}.count==1)
                 case .routeLost:precondition(trace.last=="connection-failed" && !trace.contains("open") && c.fault==FlightFault.vpnLost)
                 case .lostAfterRestore:precondition(trace.last=="context-unavailable" && trace.filter{$0=="context"}.count==2 && trace.contains("reopen"))
                 case .goodCheck:precondition(trace.last=="check-passed" && c.checked)
                 case .routeFails: precondition(trace.last=="connection-failed" && c.fault==FlightFault.vpnStart && !trace.contains("open"))
                 case .unknownContext: precondition(trace.last=="context-unavailable" && trace.filter{$0=="reopen"}.count==5 && c.fault==FlightFault.foreground)
-                case .departed: precondition(trace.last=="stop")
+                case .departed: precondition(trace.last=="start-inactive")
                 default: fatalError()
                 }
             }

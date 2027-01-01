@@ -166,6 +166,11 @@ struct LiveView: View {
                             completedSetup = true
                         }, test: { showTest = true }, router: { sheet = .router }, more: { sheet = .options })
                 } else {
+                    if let step = presentation.startStep {
+                        startProgress(step)
+                            .padding(.horizontal, 24).padding(.top, 14)
+                            .frame(maxWidth: 520)
+                    }
                     // Without the room, the same page scrolls.
                     ViewThatFits(in: .vertical) {
                         stage(airy: true)
@@ -343,6 +348,26 @@ struct LiveView: View {
     /// The panel covers the lower part of the screen, so its steps go on top.
     private var sharing: Bool { !held && (model.phase == .sharing || !model.todo.isEmpty) }
 
+    private func startProgress(_ step: SoriCallPresentation.StartStep) -> some View {
+        let total = SoriCallPresentation.StartStep.allCases.count
+        return VStack(spacing: 9) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: step.name).font(.subheadline.weight(.semibold)).foregroundStyle(FlightPalette.accent)
+                Spacer(minLength: 8)
+                Text(verbatim: "\(step.rawValue) / \(total)").font(.subheadline.monospacedDigit()).foregroundStyle(FlightPalette.detail)
+            }
+            HStack(spacing: 5) {
+                ForEach(1...total, id: \.self) { index in
+                    Capsule().fill(index <= step.rawValue ? FlightPalette.accent : FlightPalette.line).frame(height: 4)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: step.name))
+        .accessibilityValue(Text(verbatim: SoriBrand.text("총 \(total)단계 중 \(step.rawValue)단계", "Step \(step.rawValue) of \(total)")))
+        .accessibilityIdentifier("flight.startProgress")
+    }
+
     @ViewBuilder private func stage(airy: Bool) -> some View {
         let state = presentation
         VStack(spacing: 0) {
@@ -472,7 +497,7 @@ struct LiveView: View {
             }
             stopButton
         } else if !idle {
-            primary("Cancel", id: "stop", tone: .quiet) {
+            primary(presentation.startStep == nil ? "Cancel" : "Cancel Start", id: "stop", tone: .quiet) {
                 if setup.pairing || setup.busy {
                     setup.stop()
                 } else if model.signingIn {

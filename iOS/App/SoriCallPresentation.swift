@@ -7,11 +7,28 @@ struct SoriCallPresentation {
     let headline: String
     let detail: String
     let symbol: String?
+    let startStep: StartStep?
+
+    // These are milestones, not an estimate of time remaining. Reconnecting
+    // during the foreground check must not appear to start another call.
+    enum StartStep: Int, CaseIterable {
+        case controls = 1, foreground, sharing, call
+
+        var name: String {
+            switch self {
+            case .controls: SoriBrand.text("기기 제어 연결", "Phone controls")
+            case .foreground: SoriBrand.text("현재 앱 확인", "Active app")
+            case .sharing: SoriBrand.text("화면 공유", "Screen sharing")
+            case .call: SoriBrand.text("통화 연결", "Call connection")
+            }
+        }
+    }
 
     @MainActor init(_ model: FlightLive, setup: FlightModel, micDenied: Bool) {
         let t = SoriBrand.text
         let l = SoriBrand.localized
         var icon: String?
+        var step: StartStep?
         var state = SoriWave.Mood.idle
         let title: String
         var body = ""
@@ -42,11 +59,38 @@ struct SoriCallPresentation {
                 }
             case .waking, .connecting, .testing:
                 state = .connecting
-                title = model.checking || model.phase == .testing
-                    ? t("iPhone을 확인하고 있어요", "Checking your iPhone")
-                    : t("연결을 준비하고 있어요", "Getting ready")
-                body = model.status.isEmpty ? t("이 화면에서 잠시 기다려 주세요.", "Keep SoriDive open.") : l(model.status)
+                body = t("이 화면에서 잠시 기다려 주세요.", "Keep SoriDive open.")
+                if model.checking || model.phase == .testing {
+                    title = t("iPhone을 확인하고 있어요", "Checking your iPhone")
+                    if !model.status.isEmpty { body = l(model.status) }
+                } else if model.phase == .connecting {
+                    step = model.todo.isEmpty ? .call : .sharing
+                    title = model.todo.isEmpty
+                        ? t("통화를 연결하고 있어요", "Connecting the call")
+                        : t("공유 창을 닫아 주세요", "Dismiss the sharing panel")
+                } else {
+                    switch model.status {
+                    case "Checking the active app…", "Waiting for iOS to respond…":
+                        step = .foreground
+                        title = l(model.status)
+                    case "Restoring iPhone controls…":
+                        step = .foreground
+                        state = .recovering
+                        icon = "arrow.triangle.2.circlepath"
+                        title = l(model.status)
+                        body = t("iOS 응답이 늦어 자동으로 다시 연결해요. 이 화면에서 기다려 주세요.",
+                                 "iOS is slow to respond. Keep SoriDive open while it reconnects automatically.")
+                    case "Preparing screen sharing…":
+                        step = .sharing
+                        title = l(model.status)
+                    default:
+                        step = .controls
+                        title = t("연결을 준비하고 있어요", "Getting ready")
+                        if !model.status.isEmpty { body = l(model.status) }
+                    }
+                }
             case .sharing:
+                step = .sharing
                 state = .sharing
                 title = t("화면 공유를 승인해 주세요", "Share your screen")
             case .live:
@@ -103,12 +147,13 @@ struct SoriCallPresentation {
                 }
             case .stopping:
                 state = .ending
-                title = model.status.isEmpty ? t("통화를 종료하고 있어요", "Ending the call") : l(model.status)
+                title = model.status.isEmpty ? t("연결을 종료하고 있어요", "Disconnecting") : l(model.status)
             }
         }
         mood = state
         headline = title
         detail = body
         symbol = icon
+        startStep = step
     }
 }

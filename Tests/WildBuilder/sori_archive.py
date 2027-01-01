@@ -96,6 +96,10 @@ def check(archive):
                 assert strings["Resume call"] == "통화 재개"
                 assert strings["Mute microphone"] == "마이크 음소거"
                 assert strings["Unmute microphone"] == "마이크 음소거 해제"
+            if int(build) >= 83 and not suffix:
+                assert strings["Restoring iPhone controls…"] == "기기 제어를 복구하고 있어요"
+                assert strings["Cancel Start"] == "연결 취소"
+                assert b"control-restore" in binary and b"motion-content-changed" in binary
     print(f"PASS SoriDive {version} ({build}) · app, controls, local route, Korean copy and icons")
     print("Resource checks only. Signature and provisioning checks are separate.")
 
