@@ -1,5 +1,5 @@
-// SoriDive · Wild Builder. Only the last reason is held in memory, never the text or destination.
-enum SoriInputIssue {
+// Only fixed failure codes may enter the local timing summary.
+enum SoriInputIssue: String, Codable, Sendable {
     case noKeyboard, wrongLayout, interrupted, length, characters, destination, duplicate, singleLine, unconfirmed
     @MainActor static var last: Self?
 }

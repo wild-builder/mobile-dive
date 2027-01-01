@@ -138,6 +138,10 @@ struct SettingsPage: View {
             Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
             if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
             KeyboardChoice()
+            NavigationLink { SoriTypingPage() } label: {
+                FlightRow(title: "Korean typing diagnostics", icon: "gauge.with.dots.needle.50percent") { RowArrow() }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("settings.typingDiagnostics")
         }
         .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
     }
@@ -239,7 +243,7 @@ private extension TypingLayout {
     }
 }
 
-private extension SoriInputIssue {
+extension SoriInputIssue {
     var guidance: LocalizedStringKey {
         switch self {
         case .noKeyboard: "Tap the text field and make sure the keyboard is visible."

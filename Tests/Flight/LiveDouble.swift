@@ -51,6 +51,7 @@ struct SelfCheckView: View {
     @ViewBuilder private var inner: some View {
         switch kind {
         case "connection": ConnectionPage(paired: true) { _ in }
+        case "typing", "typing-empty": SoriTypingPage()
         case "keyboard": KeyboardPage(selected: .constant(TypingLayout.current.id))
         case "ai": YourAIPage(brain: .skydive) { _ in }
         case "mix": YourAIPage(brain: .mix) { _ in }
@@ -157,6 +158,31 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         // Only the second launch of the keyboard persistence check keeps its test settings.
         if !args.contains("--test-keep-settings") {
             UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        }
+        // No keyboard, camera, network, accounts or real reports in these fixtures.
+        if args.contains("typing-empty") { SoriTypingArchive.shared.clear() }
+        if args.contains("--test-typing") || args.contains("typing") {
+            let archive = SoriTypingArchive.shared
+            archive.setEnabled(true)
+            if let call = archive.start() {
+                let paste = call.request()
+                paste.line.route = .paste
+                paste.line.characters = 52
+                paste.line.issue = nil
+                let draft = call.request()
+                draft.line.route = .keyboard
+                draft.line.characters = 50
+                var t = 1.0, pace = KoreanPace()
+                for index in 1...117 {
+                    let end = t + (index == 19 ? 0.100 : 0.024)
+                    let delay = pace.delayMS(index % 18 == 0 || index == 117 ? .boundary : .plain,
+                                             ready:t, dispatched:t, acknowledged:end)
+                    draft.accepted(dispatched:t, acknowledged:end, delay:delay, reset:pace.reset)
+                    t = end + Double(delay)/1000 + 0.016
+                }
+                draft.line.issue = nil
+                archive.finish(call)
+            }
         }
         if args.contains("--test-explicit-us") {
             UserDefaults.standard.set(TypingLayout.defaultID, forKey: TypingLayout.preference)

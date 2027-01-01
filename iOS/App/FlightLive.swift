@@ -87,6 +87,7 @@ import AVFAudio
     private var arriving=0.0
     private var tapped=0.0
     private var tapBegan=0.0
+    private var typingDiagnostics: SoriTypingSession?
     private var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     // SoriDive reads the existing states for its call status view.
     var controlsPaused: Bool { phase == .live && recovery.paused }
@@ -832,6 +833,7 @@ import AVFAudio
         pid=top;outside=top;revision=1;changed=boundary;lastContext=now;started=now;lineUp=now
         askedAt=now;renewedAt=now
         phase = .live;status=""
+        if brain == .skydive { typingDiagnostics = SoriTypingArchive.shared.start() }
         activity.connected()
         session.changeView(revision,after:boundary)
         session.arm()
@@ -1011,7 +1013,8 @@ import AVFAudio
 
     /// The session owns the whole sequence. Model gestures cannot interleave.
     /// Never send Return or fall back to a second method on an ambiguous tap.
-    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32,layoutID:String) async throws ->FlightDriver.Delivery {
+    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32,layoutID:String,
+                            probe:SoriTypingProbe?) async throws ->FlightDriver.Delivery {
         guard let driver,let capture,let service=session else {return .changed}
         let stopAt=now+min(300,10+Double(keys.keys.count)*0.65)
         // Idle screen capture does not repeat a stable keyboard frame.
@@ -1053,8 +1056,10 @@ import AVFAudio
             taps+=1
             // Long entries are active work. The normal cancellation, app
             // change and lack-of-media protections still apply on every tap.
-            askedAt=now
-            let delay=pace.delayMS(key,ready:readyAt,dispatched:after,acknowledged:now)
+            let acknowledged=now
+            askedAt=acknowledged
+            let delay=pace.delayMS(key,ready:readyAt,dispatched:after,acknowledged:acknowledged)
+            probe?.accepted(dispatched:after,acknowledged:acknowledged,delay:delay,reset:pace.reset)
             try await Task.sleep(for:.milliseconds(delay))
             return .sent
         }
@@ -1079,13 +1084,16 @@ import AVFAudio
     /// Enter an entire Korean request under the same foreground lease. The
     /// generic hardware path never sees its pieces, even after an interruption.
     private func deliverKorean(_ raw:String,id:UUID) async throws -> Bool {
+        let probe=typingDiagnostics?.request()
         func stop(_ reason:SoriInputIssue)->Bool {
+            probe?.line.issue=reason
             if ticket==id { SoriInputIssue.last=reason }
             return refuse("Korean input stopped")
         }
         guard let line=KoreanLine(raw) else {
             return stop(raw.contains(where: { $0.isNewline }) ? .singleLine : .characters)
         }
+        probe?.line.characters=line.text.count
         guard ready(id),!pending,pid>0,let driver,let capture,let service=session,service.alive,
               let image=capture.latestFrame,ScreenFrame.hasContrast(image) else {return stop(.destination)}
         let layout=TypingLayout.current
@@ -1120,10 +1128,12 @@ import AVFAudio
             guard capture.lastFrameAt>tapBegan,let frame=capture.latestFrame,
                   KoreanGrid.detect(frame,allowDigits:true) != nil else {return stop(.noKeyboard)}
             dispatched=true
+            probe?.line.route = .paste
             outcome=await driver.paste(line,in:bundle,before:min(started+4,now+0.65))
         } else if let keys=line.keys {
             dispatched=true
-            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID,layoutID:layoutID)
+            probe?.line.route = .keyboard
+            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID,layoutID:layoutID,probe:probe)
         } else {return stop(.characters)}
         dispatched = outcome != .changed
         try check(id)
@@ -1132,6 +1142,7 @@ import AVFAudio
         guard outcome == .sent else {
             return stop(SoriInputIssue.last ?? (dispatched ? .interrupted : .destination))
         }
+        probe?.line.issue=nil
         events+=1
         return true
     }
@@ -1231,6 +1242,12 @@ import AVFAudio
         call?.cancel();monitor?.cancel();watchdog?.cancel()
         call=nil;monitor=nil;watchdog=nil
         audit(code)
+        // Freeze the completed call before outstanding deliveries can resume.
+        // Never perform storage I/O while driving a key or waiting for a frame.
+        if let typingDiagnostics {
+            SoriTypingArchive.shared.finish(typingDiagnostics)
+            self.typingDiagnostics=nil
+        }
         if brain == .phone {MindLog.add("closing: \(code)")}
         session?.close();session=nil
         if next != .retry {PhoneMind.shared.sleep()}

@@ -5,6 +5,8 @@ import CoreGraphics
 /// the device acknowledges a tap. A delay never authorizes the next tap.
 struct KoreanPace {
     enum Key { case plain, boundary }
+    enum Reset { case boundary, verification, receipt, nextKey }
+    private(set) var reset: Reset?
     // Zero removes only the extra sleep. The receipt, fresh frame and
     // foreground / layout validation still gate every subsequent key.
     static let fastestMS = 0
@@ -23,8 +25,14 @@ struct KoreanPace {
         let preflight = dispatched - ready
         let receipt = acknowledged - dispatched
         let delay: Int
-        if key == .boundary || !(0...0.090).contains(preflight) ||
-            !(0...0.060).contains(receipt) || extra > 0.060 {
+        // Record the first applicable reason at the decision itself. A layer
+        // boundary has a mandatory wait even if the receipt was also slow.
+        if key == .boundary { reset = .boundary }
+        else if !(0...0.090).contains(preflight) { reset = .verification }
+        else if !(0...0.060).contains(receipt) { reset = .receipt }
+        else if extra > 0.060 { reset = .nextKey }
+        else { reset = nil }
+        if reset != nil {
             consecutive = 0
             delay = Self.cautiousMS
         } else {

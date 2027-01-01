@@ -555,6 +555,7 @@ final class TestDriver {
 // On the main actor like PhoneSession, whose code runs in here.
 @MainActor final class TestSession {
     var brain=Brain.skydive, tapBegan=0.0, askedAt=0.0
+    var typingDiagnostics:SoriTypingSession? = SoriTypingSession()
     var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?

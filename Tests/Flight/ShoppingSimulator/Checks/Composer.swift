@@ -33,6 +33,10 @@ import UIKit
         XCTAssertEqual(app.staticTexts["counts"].label,zero)
         XCTAssertEqual(app.buttons["send"].exists,chat)
         var n=0, pace=KoreanPace(), boundaries=0
+        let diagnostics=SoriTypingSession()
+        let probe=diagnostics.request()
+        probe.line.route = .keyboard
+        probe.line.characters=words.count
         let keyboard = KoreanTyping(active:{ app.state == .runningForeground },read:capture) { point, expected, kind in
             let start=ProcessInfo.processInfo.systemUptime
             guard let visible=capture(false), visible.korean, !visible.digits, visible.uppercase == expected.uppercase,
@@ -45,7 +49,9 @@ import UIKit
             autoreleasepool { app.coordinate(withNormalizedOffset:CGVector(dx:point.x,dy:point.y)).tap() }
             // XCTest is slower than native touches. Exercise the real feedback
             // path here, not a synthetic fast acknowledgement.
-            let delay=pace.delayMS(kind,ready:start,dispatched:dispatched,acknowledged:ProcessInfo.processInfo.systemUptime)
+            let end=ProcessInfo.processInfo.systemUptime
+            let delay=pace.delayMS(kind,ready:start,dispatched:dispatched,acknowledged:end)
+            probe.accepted(dispatched:dispatched,acknowledged:end,delay:delay,reset:pace.reset)
             if kind == .boundary { boundaries+=1; XCTAssertEqual(delay,85) }
             try await Task.sleep(for:.milliseconds(delay))
             n+=1
@@ -61,5 +67,15 @@ import UIKit
         XCTAssertGreaterThan(boundaries,0)
         XCTAssertEqual(value,words)
         XCTAssertEqual(stats,zero)
+        probe.line.issue = nil
+        let report=diagnostics.snapshot()
+        let summary=try XCTUnwrap(report.completed.first)
+        XCTAssertEqual(summary.taps,n)
+        XCTAssertEqual(summary.boundary,boundaries)
+        XCTAssertEqual(report.characters,value.count)
+        XCTAssertGreaterThan(report.elapsedMS,0)
+        XCTAssertNotNil(report.charactersPerSecond)
+        XCTAssertFalse(report.summary.contains(words))
+        print(report.summary)
     }
 }

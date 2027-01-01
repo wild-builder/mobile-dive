@@ -75,6 +75,15 @@ extension SessionChecks {
         let ok=try await request(s,"ㅎㅏㄴㄱㅡㄹ")
         precondition(ok && s.driver!.attempts == 6 && s.driver!.lookedUp == 0)
         precondition(s.driver!.pasted.isEmpty)
+        let logged=s.typingDiagnostics!.snapshot()
+        precondition(logged.requests==1 && logged.completed.count==1 && logged.characters==2)
+        precondition(logged.completed[0].taps==6 && logged.completed[0].boundary>=1)
+        precondition(logged.elapsedMS>0 && logged.charactersPerSecond != nil)
+        precondition(!logged.summary.contains("한글") && !logged.summary.contains("ㅎ") && !logged.summary.contains("com.apple"))
+        let disabled=session()
+        disabled.typingDiagnostics=nil
+        let same=try await request(disabled,"한글")
+        precondition(same && disabled.driver!.attempts==6 && disabled.driver!.pasted.isEmpty)
         s.present()
         let cached:[[String:Any]] = [
             ["op":"ready","command_id":"line","command":["type":"computer.text","text":"한글"]],
@@ -85,6 +94,9 @@ extension SessionChecks {
         s.present()
         let replay=try await request(s,"한글","duplicate")
         precondition(!replay && s.driver!.attempts == 6 && SoriInputIssue.last == .duplicate)
+        let repeated=s.typingDiagnostics!.snapshot()
+        precondition(repeated.requests==2 && repeated.lines.last?.issue == .duplicate)
+        precondition(repeated.completed==logged.completed)
         let long=String(repeating:"한글",count:100)
         precondition(KoreanLine.steps(.text(long),literal:true)==[.text(long)])
         precondition(KoreanLine.steps(.text("한글"),literal:false)==nil)
@@ -113,6 +125,9 @@ extension SessionChecks {
             if ["off","wrong-app","unknown"].contains(mode) {d.result = .uncertain}
             let delivered=try await request(x,words)
             precondition(!delivered && d.pasted.isEmpty && d.attempts<=1, mode)
+            let failed=x.typingDiagnostics!.snapshot()
+            precondition(failed.requests==1 && failed.lines[0].issue != nil && failed.charactersPerSecond==nil, mode)
+            precondition(failed.lines[0].taps<=d.attempts, mode)
             if mode=="off" {precondition(d.lookedUp==0 && d.attempts==1)}
             if ["partial","replaced","timeout","uncertain"].contains(mode) {precondition(d.attempts==1)}
         }
@@ -122,6 +137,9 @@ extension SessionChecks {
             d.bundleID=app
             let delivered=try await request(x,long)
             precondition(delivered && d.pasted==[long] && d.attempts==0)
+            let report=x.typingDiagnostics!.snapshot()
+            precondition(report.lines.first?.route == .paste && report.lines.first?.issue == nil)
+            precondition(report.charactersPerSecond==nil && !report.summary.contains(app) && !report.summary.contains(long))
             x.present()
             let duplicate=try await request(x,long,"again")
             precondition(!duplicate && d.pasted==[long] && d.attempts==0)

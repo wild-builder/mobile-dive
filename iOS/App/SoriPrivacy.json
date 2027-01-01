@@ -1,7 +1,7 @@
 [
   {
-    "ko": ["Wild Builder · 2026년 12월 29일", "소리다이브는 Wild Builder가 제공하는 독립 베타 앱입니다. 사용자가 허용한 화면과 음성을 바탕으로 iPhone을 조작합니다. 통화 화면과 음성을 Wild Builder 서버로 중계하지 않습니다."],
-    "en": ["Wild Builder · December 29, 2026", "SoriDive is an independent beta app by Wild Builder. It operates your iPhone with permission to share your screen and voice. Wild Builder does not relay call media through its servers."]
+    "ko": ["Wild Builder · 2027년 1월 1일", "소리다이브는 Wild Builder가 제공하는 독립 베타 앱입니다. 사용자가 허용한 화면과 음성을 바탕으로 iPhone을 조작합니다. 통화 화면과 음성을 Wild Builder 서버로 중계하지 않습니다."],
+    "en": ["Wild Builder · January 1, 2027", "SoriDive is an independent beta app by Wild Builder. It operates your iPhone with permission to share your screen and voice. Wild Builder does not relay call media through its servers."]
   },
   {
     "ko": ["공유를 시작하기 전에", "전체 화면에는 대화, 알림, 다른 앱도 포함됩니다. 민감한 화면을 열기 전에 iOS 화면 공유 표시나 앱의 통화 종료 버튼으로 중지하세요. 앱을 다시 열거나 기기 제어 연결이 끊겨도 공유가 계속될 수 있습니다. AI는 잘못 입력하거나 전송할 수 있으므로 직접 지켜봐 주세요."],
@@ -26,6 +26,10 @@
   {
     "ko": ["입력과 알림", "한글 입력은 기본적으로 화면 자판을 사용합니다. 키보드 설정에서 붙여넣기를 따로 허용하면 메모·카카오톡·ChatGPT에서 긴 문장이나 자판이 지원하지 않는 문자를 입력할 때 클립보드가 바뀌며 다른 Apple 기기와 동기화될 수 있습니다. 입력한 내용은 대상 앱에 남을 수 있습니다. 알림과 잠금 화면에 답변이 나타날 수 있으니 iPhone 설정에서 미리보기를 조정하세요."],
     "en": ["Typing and notifications", "Korean input uses the on-screen keyboard by default. If you enable pasting in Keyboard settings, long lines or unsupported characters in Notes, KakaoTalk or ChatGPT may replace the clipboard and sync to your other Apple devices. Drafts may remain in the target app. Adjust notification previews in iPhone Settings if you do not want replies on your Lock Screen."]
+  },
+  {
+    "ko": ["한글 입력 진단", "빌드 81부터 마지막 Skydive 통화의 최근 한글 입력 요청 12건까지 기기에 요약합니다. 글자 수, 자판 터치 수, 걸린 시간, 속도 조절 통계와 결과 코드만 기록합니다. 문장, 음성, 화면, 대상 앱은 저장하지 않습니다. 기기에 표시하는 종료 시각은 복사하거나 공유하는 요약에서 제외됩니다. 설정 → 한글 입력 진단에서 요약을 직접 공유하거나 삭제할 수 있습니다. 저장을 끄면 이전 기록도 삭제됩니다."],
+    "en": ["Korean typing diagnostics", "Starting with build 81, this iPhone keeps a summary of up to 12 recent Korean input requests from the last Skydive call. It includes lengths, tap counts, timings, pacing statistics and outcome codes. No text, audio, screens or destination apps are saved. Copied and shared summaries omit the local end time. Under Settings → Korean typing diagnostics you can share or delete the summary. Turning off storage also deletes the previous record."]
   },
   {
     "ko": ["보관과 삭제", "기기에는 연결 기록과 오류 정보가 남습니다. 기록은 교체되거나 앱 데이터가 삭제될 때까지 남습니다. 빌드 73부터 기기 내 AI는 동작 종류, 글자 수, 시간과 오류를 진단용으로 기록하며, 인식한 문장과 입력한 글, 화면 내용은 기록하지 않습니다. 이 진단 파일은 백업에서 제외되며 모델을 삭제하면 함께 지워집니다. 업데이트 후 앱을 처음 열 때 이전 버전의 기기 내 AI 진단 파일을 삭제합니다. 공유 전 보고서를 확인하세요. Settings에서 로그아웃하고 Connection에서 페어링을 삭제하세요. 필요하면 iOS에서 VPN 및 개발자 신뢰를 따로 해제하고 앱을 삭제하세요."],

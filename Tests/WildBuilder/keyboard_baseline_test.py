@@ -19,6 +19,7 @@ class KeyboardBaseline(unittest.TestCase):
             "KoreanKeys.swift", "KoreanGrid.swift", "KoreanTyping.swift", "KoreanLatin.swift",
             "KoreanEntry.swift", "HangulComposer.swift", "SoriInputIssue.swift", "TypingLayout.swift",
             "PhoneSession.swift", "FlightLive.swift", "FlightDriver.swift", "Context.h", "Bridge.h",
+            "SoriTypingReport.swift", "SoriTypingPage.swift",
             "Localizable.xcstrings", "SettingsPage.swift", "SoriPrivacy.json"))
         self.assertEqual(set(changed) - allowed, set())
         for name in ("KeyboardLayouts.json", "Channel.swift", "LaunchName.swift", "PilotAction.swift",

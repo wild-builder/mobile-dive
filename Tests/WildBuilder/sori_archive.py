@@ -85,6 +85,11 @@ def check(archive):
             assert strings["Korean · Standard 2-set"] == "한국어 · 표준 두벌식"
             assert strings["Allow pasting for Korean text"] == "한글 붙여넣기 허용"
             assert "Automatic Korean input" not in strings and "Korean input" not in strings
+            if int(build) >= 81 and not suffix:
+                assert strings["Korean typing diagnostics"] == "한글 입력 진단"
+                assert strings["Copy summary"] == "진단 요약 복사"
+                assert strings["Share summary"] == "진단 요약 공유"
+                assert b"sori-typing-v1.json" in binary and b"settings.typingDiagnostics" in binary
     print(f"PASS SoriDive {version} ({build}) · app, controls, local route, Korean copy and icons")
     print("Resource checks only. Signature and provisioning checks are separate.")
 
