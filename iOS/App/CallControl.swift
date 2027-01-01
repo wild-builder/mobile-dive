@@ -8,14 +8,64 @@ import ActivityKit
 #endif
 
 enum CallDestination: String, AppEnum {
-    case start, stop, refresh
+    case start, stop, refresh, mute, unmute, pause, resume
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "SoriDive call" }
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
-        [.start: "Start a Call", .stop: "Stop Call", .refresh: "Refresh Call Status"]
+        [.start: "Start a Call", .stop: "Stop Call", .refresh: "Refresh Call Status",
+         .mute: "Mute microphone", .unmute: "Unmute microphone", .pause: "Pause call", .resume: "Resume call"]
+    }
+}
+
+/// The extension receives action IDs in ActivityKit state only. Stop stays valid
+/// throughout the call. Any change to the controls retires the other buttons.
+struct CallActionState: Codable, Hashable, Sendable {
+    let callID: String
+    let revision: String
+    let muted: Bool
+    let hold: String
+    let canPause: Bool
+
+    init(callID: String = UUID().uuidString, muted: Bool = false, hold: String = "connecting", canPause: Bool = false) {
+        self.callID = callID
+        revision = UUID().uuidString
+        self.muted = muted
+        self.hold = hold
+        self.canPause = canPause
+    }
+
+    var microphoneAction: CallDestination? {
+        guard hold == "running" else { return nil }
+        return muted ? .unmute : .mute
+    }
+
+    var pauseAction: CallDestination? {
+        guard canPause else { return nil }
+        switch hold {
+        case "running": return .pause
+        case "manual": return .resume
+        default: return nil
+        }
     }
 }
 
 #if !DIVE_CONTROL_EXTENSION
+/// There is only one live call in the host process. A fresh process has no
+/// active controls, even if iOS still displays a previous Live Activity.
+@MainActor enum LiveControlFence {
+    static var current: CallActionState?
+    static func accepts(_ target: CallDestination, token: String?) -> Bool {
+        switch target {
+        case .start, .refresh: return token == nil
+        case .stop:
+            // Control Center sends an explicit stop with no activity token.
+            return token == nil || token == current?.callID
+        case .mute, .unmute, .pause, .resume:
+            guard let current, token == current.revision else { return false }
+            return target == current.microphoneAction || target == current.pauseAction
+        }
+    }
+}
+
 /// The intent can run before Settings opens. Both use the same default.
 enum ControlVPN {
     static let key = "flight.controlSwitchVPN"
@@ -36,12 +86,17 @@ struct DiveControlIntent: AppIntent {
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
     static var isDiscoverable: Bool { false }
     @Parameter(title: "Call") var target: CallDestination
+    @Parameter(title: "Activity") var token: String?
 
     init() {}
-    init(_ target: CallDestination) { self.target = target }
+    init(_ target: CallDestination, token: String? = nil) {
+        self.target = target
+        self.token = token
+    }
 
     @MainActor func perform() async throws -> some IntentResult {
         #if !DIVE_CONTROL_EXTENSION
+        guard LiveControlFence.accepts(target, token: token) else { return .result() }
         try await ControlHost.press(target)
         #endif
         return .result()
@@ -52,12 +107,13 @@ struct DiveControlIntent: AppIntent {
 // This control starts the shared microphone and spoken replies together.
 extension DiveControlIntent: AudioRecordingIntent, AudioPlaybackIntent, LiveActivityIntent {}
 
-/// With Skydive, only the connection and the time. An AI that SoriDive runs
-/// itself also shows its steps. A locked iPhone shows none of their words.
+/// Skydive shares call controls and elapsed time only. An AI running locally
+/// can also show its steps. A locked iPhone shows none of their words.
 struct DiveCallAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var connectedAt: Date?
         var stage: CallStage?
+        var controls: CallActionState?
     }
 }
 
@@ -78,12 +134,13 @@ struct DiveCallAttributes: ActivityAttributes {
     }
 
     func begin(onDismiss: @escaping @MainActor () -> Void) throws {
-        wanted = .init()
+        wanted = .init(controls: CallActionState())
         shown = wanted
         let content = ActivityContent<DiveCallAttributes.ContentState>(
             state: wanted, staleDate: Date().addingTimeInterval(90))
         let activity = try Call.request(attributes: DiveCallAttributes(), content: content, pushType: nil)
         current = activity
+        LiveControlFence.current = wanted.controls
         observation = Task { [weak self] in
             for await state in activity.activityStateUpdates {
                 guard !Task.isCancelled, self?.current?.id == activity.id else { return }
@@ -96,9 +153,18 @@ struct DiveCallAttributes: ActivityAttributes {
     }
 
     func connected() {
-        wanted.connectedAt = Date()
+        if wanted.connectedAt == nil { wanted.connectedAt = Date() }
         send()
     }
+    func setControls(muted: Bool, hold: String, canPause: Bool) {
+        guard current != nil, let old = wanted.controls,
+              old.muted != muted || old.hold != hold || old.canPause != canPause else { return }
+        let controls = CallActionState(callID: old.callID, muted: muted, hold: hold, canPause: canPause)
+        LiveControlFence.current = controls
+        wanted.controls = controls
+        send()
+    }
+
     func show(_ stage: CallStage) {
         wanted.stage = stage
         send()
@@ -108,11 +174,13 @@ struct DiveCallAttributes: ActivityAttributes {
     private func send() {
         guard sending == nil, current != nil, wanted != shown else { return }
         sending = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             while let self, let current, wanted != shown {
                 let next = wanted
                 // A call with stages ends after two quiet minutes. If the app is
                 // gone, nobody else would say so.
                 await current.update(.init(state: next, staleDate: next.stage == nil ? nil : Date().addingTimeInterval(180)))
+                guard !Task.isCancelled, self.current?.id == current.id else { return }
                 shown = next
             }
             self?.sending = nil
@@ -124,6 +192,9 @@ struct DiveCallAttributes: ActivityAttributes {
         observation = nil
         let closing = current
         current = nil
+        LiveControlFence.current = nil
+        sending?.cancel()
+        sending = nil
         await closing?.end(nil, dismissalPolicy: .immediate)
     }
 }

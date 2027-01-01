@@ -42,6 +42,7 @@ class Feed {
 }
 @main @MainActor final class Trial {
     let ticket=UUID(),app=FakeApp()
+    var callHold = SoriHoldStatus.running, holdEpoch:UInt64 = 0
     var phase=State.live,now=4.0,lastContext=0.0,changed=0.0,pid:Int32=42,revision:UInt64=1
     var capture:Capture?=Capture(),driver:FlightDriver?=FlightDriver(),tunnel:Route?=Route(),session:Feed?=Feed()
     var retiredReads=[String:Int](),link:Report?=Report()

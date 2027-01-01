@@ -22,10 +22,20 @@ struct CallIsland: Widget {
                     CallTitle(call: call, flat: true).foregroundStyle(.white)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    CallStop().environment(\.colorScheme, .dark).padding(.trailing, 4).padding(.top, 3)
+                    HStack(spacing: 8) {
+                        if call.stage != nil { CallTools(call: call, compact: true) }
+                        CallStop(call: call)
+                    }
+                    .environment(\.colorScheme, .dark).padding(.trailing, 4).padding(.top, 3)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    CallWords(call: call).foregroundStyle(.white).padding(.horizontal, 10).padding(.top, 2)
+                    Group {
+                        if call.stage != nil { CallWords(call: call) }
+                        else { CallTools(call: call) }
+                    }
+                    .foregroundStyle(.white)
+                    .environment(\.colorScheme, .dark)
+                    .padding(.horizontal, 10).padding(.top, 2)
                 }
             } compactLeading: {
                 // iOS cuts off whatever reaches the edge, like the ring.
@@ -64,17 +74,46 @@ private struct CallSight {
     let stage: CallStage?
     let since: Date?
     let word: String
+    let symbol: String?
+    let controls: CallActionState?
+    let stopToken: String
     init(_ state: DiveCallAttributes.ContentState, stale: Bool) {
         // Expired data does not prove that sharing has stopped. Hide the old
         // request and timer but keep Stop available with its original intent.
         since = stale ? nil : state.connectedAt
-        stage = since == nil ? nil : state.stage
+        // An old, pre-token activity must never issue a Control Center stop.
+        stopToken = state.controls?.callID ?? "retired"
+        controls = since == nil ? nil : state.controls
+        stage = controls?.hold == "running" ? state.stage : nil
         if stale {
             word = SoriBrand.text("상태 확인 필요", "Check call")
+            symbol = "questionmark.circle"
         } else if since == nil {
             word = SoriBrand.text("연결 중", "Connecting")
+            symbol = nil
         } else {
-            word = stage?.kind.label ?? SoriBrand.text("통화 중", "Live")
+            switch controls?.hold {
+            case "manual":
+                word = SoriBrand.text("일시 정지", "Paused")
+                symbol = "pause.fill"
+            case "locked":
+                word = SoriBrand.text("잠금으로 일시 정지", "Paused while locked")
+                symbol = "lock.fill"
+            case "recovering":
+                word = SoriBrand.text("통화 복구 중", "Reconnecting")
+                symbol = "arrow.triangle.2.circlepath"
+            case "needsSharing":
+                word = SoriBrand.text("화면 공유 필요", "Share screen")
+                symbol = "rectangle.on.rectangle"
+            default:
+                if controls?.muted == true {
+                    word = SoriBrand.text("마이크 음소거", "Mic muted")
+                    symbol = "mic.slash.fill"
+                } else {
+                    word = stage?.kind.label ?? SoriBrand.text("통화 중", "Live")
+                    symbol = nil
+                }
+            }
         }
     }
 }
@@ -86,7 +125,10 @@ private struct CallMark: View {
         GeometryReader { space in
             let size = min(space.size.width, space.size.height)
             ZStack {
-                if let stage = call.stage {
+                if let symbol = call.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.62, weight: .semibold))
+                } else if let stage = call.stage {
                     if let from = stage.from, let until = stage.until, until > from {
                         Circle().stroke(lineWidth: size * 0.09).opacity(0.25)
                         ProgressView(timerInterval: from...until, countsDown: false) {} currentValueLabel: {}
@@ -105,9 +147,11 @@ private struct CallMark: View {
         .accessibilityLabel(call.word)
     }
     private var tone: Color {
+        if call.symbol == "mic.slash.fill" { return SoriTheme.stop }
+        if call.symbol != nil { return SoriTheme.warning }
         switch call.stage?.kind {
-        case .asking, .stopped: SoriTheme.warning
-        default: SoriTheme.accent
+        case .asking, .stopped: return SoriTheme.warning
+        default: return SoriTheme.accent
         }
     }
 }
@@ -119,13 +163,18 @@ private struct CallTitle: View {
     var body: some View {
         let row = flat ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         row {
-            Text(call.word).font(.headline).layoutPriority(1)
+            Text(call.word).font(.headline).minimumScaleFactor(0.76).layoutPriority(1)
             more.font(.subheadline).monospacedDigit().opacity(0.8)
         }
         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
     private var more: Text {
+        if !flat, call.controls?.hold == "manual" {
+            return Text(call.controls?.muted == true ?
+                        SoriBrand.text("재개 후에도 음소거 유지", "Stays muted on resume") :
+                        SoriBrand.text("화면과 음성 전송 정지", "Screen and voice paused"))
+        }
         guard let stage = call.stage else { return call.since.map { Text($0, style: .timer) } ?? Text(SoriBrand.name) }
         let step = stage.step > 0 ? SoriBrand.text("\(stage.step)단계 · ", "Step \(stage.step) · ") : ""
         if let began = stage.began { return Text("\(step)\(Text(began, style: .timer))") }
@@ -152,9 +201,60 @@ private struct CallWords: View {
     }
 }
 
+/// Background intents change one explicit state, never toggle. A tap on
+/// non-button activity content opens the app for a fresh iOS sharing choice.
+private struct CallTools: View {
+    let call: CallSight
+    var compact = false
+
+    @ViewBuilder var body: some View {
+        if let state = call.controls {
+            if state.hold == "needsSharing" {
+                Label(SoriBrand.text("여기를 눌러 앱에서 다시 공유", "Tap here to share again in the app"),
+                      systemImage: "arrow.up.forward.app")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SoriTheme.accent)
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(SoriTheme.soft, in: Capsule())
+            } else if state.microphoneAction != nil || state.pauseAction != nil {
+                HStack(spacing: 10) {
+                    if let action = state.microphoneAction {
+                        let title = state.muted ? SoriBrand.text("음소거 해제", "Unmute") : SoriBrand.text("음소거", "Mute")
+                        tool(action, token: state.revision, title: title,
+                             icon: state.muted ? "mic.slash.fill" : "mic.fill",
+                             tint: state.muted ? SoriTheme.stop : SoriTheme.ink)
+                    }
+                    if let action = state.pauseAction {
+                        let resume = action == .resume
+                        let title = resume ? SoriBrand.text("통화 재개", "Resume") : SoriBrand.text("일시 정지", "Pause")
+                        tool(action, token: state.revision, title: title,
+                             icon: resume ? "play.fill" : "pause.fill", tint: SoriTheme.accent)
+                    }
+                }
+            }
+        }
+    }
+
+    private func tool(_ action: CallDestination, token: String, title: String, icon: String, tint: Color) -> some View {
+        Button(intent: DiveControlIntent(action, token: token)) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                if !compact { Text(verbatim: title).lineLimit(1).minimumScaleFactor(0.74) }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 44, maxWidth: compact ? 44 : .infinity, minHeight: 44)
+            .background(SoriTheme.soft, in: Capsule())
+        }.buttonStyle(.plain).accessibilityLabel(title)
+    }
+}
+
 private struct CallStop: View {
+    let call: CallSight
     var body: some View {
-        Button(intent: DiveControlIntent(.stop)) {
+        Button(intent: DiveControlIntent(.stop, token: call.stopToken)) {
             Image(systemName: "stop.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(SoriTheme.onAccent)
                 .frame(width: 44, height: 44).background(SoriTheme.stop, in: Circle())
         }
@@ -171,9 +271,11 @@ private struct CallCard: View {
                     .background(SoriTheme.accent.opacity(0.10), in: Circle())
                     .accessibilityHidden(true)
                 CallTitle(call: call)
-                CallStop()
+                if call.stage != nil { CallTools(call: call, compact: true) }
+                CallStop(call: call)
             }
             if call.stage != nil { CallWords(call: call) }
+            else { CallTools(call: call) }
         }
         .padding(16).foregroundStyle(SoriTheme.ink)
         // Drawn here, because iOS mixes a tint with the wallpaper.

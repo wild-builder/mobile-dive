@@ -81,6 +81,7 @@ import zlib
     }
     static func main() async throws {
         try await checkStartupSignals()
+        try await TestSession.checkCallPause()
         var recovery=ControlRecovery()
         precondition(recovery.step(at:2,lastValid:0) == .poll && !recovery.paused)
         // A slow lookup alone never pauses input. Replacing the connection does.
@@ -280,6 +281,33 @@ import zlib
         precondition(test.counters["fail-click-bounds"]==1 && test.counters["blocked"]==1)
         precondition(test.counters["fail-click-delivery"]==3 && test.counters["fail-click-checking"]==1)
         test.present()
+        // A scroll may be followed by a new panel move and scroll, never a
+        // blind tap/key. A rejected pointer needs an independent target.
+        do {
+            let page=TestSession()
+            page.frame=fixture
+            page.perform={ [unowned page] action in try await page.deliver(action,id:page.ticket) }
+            page.present()
+            let move:[String:Any]=["type":"computer.move","x":360,"y":640]
+            try await page.message(["type":"computer.commands","updates":[
+                command("p1",move),command("s1",scroll),command("p2",move),command("s2",scroll),
+                command("s3",scroll),command("s4",scroll),command("bad-key",enter)]])
+            precondition(page.events==3 && page.settled==3 && page.counters["scroll-down"]==3)
+            precondition(page.receipts["bad-key"]?["status"] as? String=="failed")
+            precondition(page.receipts["s4"]?["status"] as? String=="failed")
+            let wheel:[String:Any]=["type":"computer.scroll","dy":-8,"x":360,"y":640]
+            page.present()
+            try await page.message(["type":"computer.commands","updates":[bad,command("independent",wheel)]])
+            precondition(page.events==4 && page.counters["fail-move-bounds"]==1)
+            page.present()
+            try await page.message(["type":"computer.commands","updates":[
+                command("newbad",["type":"computer.move","x":777,"y":640]),command("unlocated",scroll)]])
+            precondition(page.events==4)
+            precondition(!page.motionAdmits(0,at:page.movedAt+0.1))
+            precondition(page.motionAdmits(page.movedAt+0.02,at:page.movedAt+0.1))
+            precondition(page.motionAdmits(0,at:page.movedAt+0.33))
+            print("PASS scroll batches, new frame checks and rejected stale follow-ups")
+        }
         // A switch needs no lookup and starts a new view at its first frame.
         let home:[String:Any]=["type":"computer.press","key":"home"]
         let old=test.revision
@@ -552,8 +580,130 @@ final class TestDriver {
     func resolve(_ name:String)async->String?{name == appName ? "test.app" : nil}
     func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:top) }
 }
+typealias PhoneSession = TestSession
+final class StubTrack {var isEnabled=false}
+final class StubAudio {var enabled=false}
+extension TestSession {
+    static func checkCallPause() async throws {
+        let call=TestSession()
+        call.setUserMuted(false)
+        precondition(!call.input.enabled && call.mic?.isEnabled == false)
+        call.present()
+        call.arm()
+        precondition(call.input.enabled && call.mic?.isEnabled == true && call.video?.isEnabled == true)
+        call.setUserMuted(true)
+        precondition(!call.input.enabled && call.mic?.isEnabled == false && call.video?.isEnabled == true)
+        call.perform={_ in true}
+        try await call.message(SessionChecks.ready(["pre-pause"]))
+        precondition(call.confirmed==1 && call.outbox.isEmpty)
+        call.held=true
+        call.sent=[(call.now,call.now)]
+        let oldEpoch=call.mediaEpoch, oldCapture=call.now
+        call.setHeld(true)
+        call.arm()
+        precondition(call.canContinueAfterHold && call.held==nil && call.sent.isEmpty)
+        precondition(!call.input.enabled && call.video?.isEnabled == false && !call.say("do nothing"))
+        precondition(!call.mayPresent(call.now,epoch:call.mediaEpoch))
+        let interrupted=call.now
+        call.setHeld(false)
+        call.arm()
+        precondition(call.video?.isEnabled == false)
+        call.changeView(2,after:interrupted)
+        call.alive=false
+        call.arm()
+        precondition(call.video?.isEnabled == false)
+        call.alive=true
+        call.arm()
+        precondition(!call.input.enabled && call.video?.isEnabled == true && !call.say("wait"))
+        precondition(!call.mayPresent(oldCapture,epoch:call.mediaEpoch))
+        precondition(!call.mayPresent(call.now,epoch:oldEpoch))
+        call.revision=2
+        call.present()
+        precondition(call.mayPresent(call.now,epoch:call.mediaEpoch))
+        call.presentedForControls()
+        call.setUserMuted(false)
+        precondition(call.input.enabled && call.mic?.isEnabled == true && call.say("ready"))
+        precondition(call.channel?.texts == ["ready"])
+
+        var performed=0
+        call.perform={_ in performed+=1;return true}
+        call.onHangup={preconditionFailure("stale hangup")}
+        call.onAnswer={_ in preconditionFailure("stale reply")}
+        call.onAsk={_ in preconditionFailure("stale approval")}
+        func batch(_ kinds:[String])->[String:Any] {
+            ["type":"computer.commands","updates":kinds.map{kind in
+                ["op":"ready","command_id":kind,"command":["type":"computer."+kind,"x":360,"y":230,"text":"old"]] as [String:Any]
+            }]
+        }
+        let stale=batch(["click","confirm","ink","hangup"])
+        try await call.handle(Incoming(bytes:JSONSerialization.data(withJSONObject:stale),arrival:interrupted))
+        try await call.message(stale)
+        precondition(performed==0 && call.receipts.count==5)
+        try await call.message(SessionChecks.ready(["would-submit","pre-pause"]))
+        try await call.message(SessionChecks.ready(["would-submit"]))
+        precondition(performed==0 && call.receipts["would-submit"]?["status"] as? String=="failed")
+        try await call.message(SessionChecks.ready(["fresh"]))
+        precondition(performed==1 && call.confirmed==2)
+        call.setHeld(true)
+        try await call.message(batch(["click","confirm","ink","hangup"]))
+        precondition(!call.canContinueAfterHold && performed==1 && call.outbox.isEmpty)
+        call.setHeld(false)
+        call.changeView(3,after:call.now)
+        call.arm()
+        precondition(call.mediaHeld && !call.input.enabled && call.video?.isEnabled==false)
+
+        let pending=TestSession()
+        pending.present()
+        pending.onAsk={request in
+            pending.setHeld(true)
+            pending.answer(request.id,true)
+            return true
+        }
+        try await pending.message(batch(["confirm","click"]))
+        precondition(!pending.canContinueAfterHold && pending.asked==nil && pending.receipts.isEmpty)
+        let interruptedAction=TestSession()
+        interruptedAction.present()
+        interruptedAction.perform={_ in
+            performed+=1
+            interruptedAction.setHeld(true)
+            return true
+        }
+        try await interruptedAction.message(batch(["click","press"]))
+        precondition(!interruptedAction.canContinueAfterHold && performed==2 && interruptedAction.confirmed==0)
+        precondition(interruptedAction.receipts.isEmpty && interruptedAction.channel?.messages.isEmpty==true)
+
+        // A newly dialed link can be held before it even connects.
+        pending.previousReply="previous reply"
+        pending.setUserMuted(true)
+        let next=TestSession()
+        next.active=false
+        let unlocked=next.now
+        next.now+=1
+        let freshCapture=next.now
+        next.now+=2
+        next.resumeAfterHold(from:pending)
+        next.setHeld(true)
+        precondition(!next.canContinueAfterHold && next.memory !== pending.memory && next.memory.empty)
+        next.active=true
+        precondition(next.canContinueAfterHold && next.ownerMuted && next.afterHold)
+        next.setHeld(false)
+        next.changeView(3,after:unlocked)
+        next.arm()
+        precondition(!next.mayPresent(unlocked,epoch:next.mediaEpoch))
+        precondition(next.mayPresent(freshCapture,epoch:next.mediaEpoch))
+        precondition(!next.input.enabled && next.video?.isEnabled==true)
+        let prompt=PilotInstructions(width:720,height:1280,earlier:next.previousReply,afterHold:next.afterHold).text
+        precondition(prompt.contains("previous reply") && prompt.contains("Wait for a new instruction") && !prompt.contains("go on with it now"))
+        precondition(PilotInstructions(width:720,height:1280,earlier:"ok").text.contains("go on with it now"))
+        print("Passed mute, hold, new frame, stale packet, approval cancellation and private reconnect")
+    }
+}
 // On the main actor like PhoneSession, whose code runs in here.
 @MainActor final class TestSession {
+    var callHold = SoriHoldStatus.running, holdEpoch:UInt64 = 0
+    let mic:StubTrack?=StubTrack(),video:StubTrack?=StubTrack(),input=StubAudio()
+    var held:Bool?,wanted=false,pushedAt=0.0
+    var memory=CallMemory()
     var brain=Brain.skydive, tapBegan=0.0, askedAt=0.0
     var typingDiagnostics:SoriTypingSession? = SoriTypingSession()
     var lastKoreanLine:(ticket:UUID,pid:Int32,digest:Int,at:Double)?

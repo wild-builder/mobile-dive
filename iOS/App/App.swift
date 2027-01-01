@@ -23,6 +23,7 @@ import SwiftUI
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     live.controls.publish()
+                    live.unlocked()
                 }
                 .onReceive(
                     NotificationCenter.default.publisher(

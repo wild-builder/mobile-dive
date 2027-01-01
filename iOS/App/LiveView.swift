@@ -48,9 +48,12 @@ struct LiveView: View {
         return !completedSetup || !setup.paired || !model.signedIn || model.needsPairing || setup.repairSuggested
     }
     private var live: Bool { model.phase == .live }
+    private var held: Bool { live && model.callHold != .running }
+    private var muted: Bool { live && model.microphoneMuted }
     private var interrupted: Bool { idle && model.fault != nil }
     private var level: Double {
-        model.level.isFinite ? max(0, min(1, Double(model.level))) : 0
+        guard !held && !muted else { return 0 }
+        return model.level.isFinite ? max(0, min(1, Double(model.level))) : 0
     }
     private var paused: Bool { sheet != nil || page != nil || showTest || scene != .active }
     private var answer: String? {
@@ -61,12 +64,12 @@ struct LiveView: View {
     }
     /// What Skydive said last, while the call is open.
     private var said: String? {
-        guard live, model.ask == nil, let text = model.lastAnswer, !text.isEmpty else { return nil }
+        guard live, !held, model.ask == nil, let text = model.lastAnswer, !text.isEmpty else { return nil }
         return text
     }
     private func send() {
         let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, model.reply(words) else { return }
+        guard live, !held, !words.isEmpty, model.reply(words) else { return }
         draft = ""
         writing = false
     }
@@ -105,6 +108,10 @@ struct LiveView: View {
                 if after != .idle && after != .stopping { ended = false }
                 if after != .live { draft = ""; writing = false }
             }
+            .onChange(of: held) { _, suspended in
+                // A pending reply must never be sent to a resumed session.
+                if suspended { draft = ""; writing = false }
+            }
             .task(id: ended && idle) {
                 guard ended && idle else { return }
                 do { try await Task.sleep(for: .seconds(2.4)) } catch { return }
@@ -116,6 +123,8 @@ struct LiveView: View {
         following
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                 pendingConsent = nil
+                draft = ""
+                writing = false
             }
             .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
                 if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
@@ -272,13 +281,19 @@ struct LiveView: View {
             // Capture is already active while the AI service connects.
             if live || model.phase == .connecting {
                 HStack(spacing: 7) {
-                    Image(systemName: "rectangle.inset.filled.and.person.filled")
-                    Text(SoriBrand.text("공유 중", "Sharing"))
+                    if held {
+                        Image(systemName: model.callHold == .locked ? "lock.fill" : "pause.circle.fill")
+                        Text(verbatim: SoriBrand.text("대기 중", "On hold"))
+                    } else {
+                        Image(systemName: muted ? "mic.slash.fill" : "rectangle.inset.filled.and.person.filled")
+                        Text(verbatim: SoriBrand.text("공유 중", "Sharing"))
+                    }
                     if live { Text(verbatim: elapsed).monospacedDigit() }
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(FlightPalette.stop)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(held ? FlightPalette.warning : FlightPalette.stop)
+                .lineLimit(1).minimumScaleFactor(0.72)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(live ? SoriBrand.text("마이크 입력 레벨 \(Int(level * 100))%", "Microphone input level \(Int(level * 100))%") : "")
+                .accessibilityValue(microphoneStatus)
                 .accessibilityIdentifier("flight.liveTime")
             } else if idle {
                 HStack(spacing: 2) {
@@ -297,6 +312,13 @@ struct LiveView: View {
             }
         }
         .frame(minHeight: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var microphoneStatus: String {
+        if held { return SoriBrand.text("전송 일시 정지", "Transmission paused") }
+        if muted { return SoriBrand.text("마이크 음소거", "Microphone muted") }
+        guard live else { return "" }
+        return SoriBrand.text("마이크 입력 레벨 \(Int(level * 100))%", "Microphone input level \(Int(level * 100))%")
     }
 
     private var readiness: some View {
@@ -319,7 +341,7 @@ struct LiveView: View {
     }
 
     /// The panel covers the lower part of the screen, so its steps go on top.
-    private var sharing: Bool { model.phase == .sharing || !model.todo.isEmpty }
+    private var sharing: Bool { !held && (model.phase == .sharing || !model.todo.isEmpty) }
 
     @ViewBuilder private func stage(airy: Bool) -> some View {
         let state = presentation
@@ -339,7 +361,7 @@ struct LiveView: View {
                 if airy { Spacer(minLength: 8) }
                 if !interrupted && !typeSize.isAccessibilitySize && !writing {
                     let compact = answer != nil || said != nil || model.ask != nil || !airy
-                    SoriWave(mood: state.mood, level: level, paused: paused, symbol: state.symbol)
+                    SoriWave(mood: state.mood, level: level, paused: paused || held || muted, symbol: state.symbol)
                         .frame(height: compact ? 140 : 258)
                         .padding(.horizontal, -24).padding(.bottom, compact ? 4 : 20)
                 }
@@ -370,7 +392,7 @@ struct LiveView: View {
                         .accessibilityIdentifier("flight.clear")
                 }
                 spoken(answer).accessibilityAction(named: "Clear answer", reset).accessibilityIdentifier("flight.answer")
-            } else if let ask = model.ask, live {
+            } else if let ask = model.ask, live, !held {
                 FlightTitle(title: state.headline)
                 Text(verbatim: ask.text).font(.title3).lineSpacing(3).privacySensitive()
                     .fixedSize(horizontal: false, vertical: true)
@@ -435,15 +457,19 @@ struct LiveView: View {
     }
 
     @ViewBuilder private var action: some View {
-        if live, model.ask != nil {
-            let choices = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-            choices {
-                Button("Don’t Allow") { model.allow(false) }.buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("flight.deny")
-                Button("Allow") { model.allow(true) }.buttonStyle(FlightButton()).accessibilityIdentifier("flight.allow")
+        if live {
+            if held {
+                resumeAction
+            } else {
+                if model.ask != nil {
+                    let choices = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                    choices {
+                        Button("Don’t Allow") { model.allow(false) }.buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("flight.deny")
+                        Button("Allow") { model.allow(true) }.buttonStyle(FlightButton()).accessibilityIdentifier("flight.allow")
+                    }
+                } else if presentation.mood != .recovering { answering }
+                voiceControls
             }
-            stopButton
-        } else if live {
-            if presentation.mood != .recovering { answering }
             stopButton
         } else if !idle {
             primary("Cancel", id: "stop", tone: .quiet) {
@@ -477,6 +503,65 @@ struct LiveView: View {
             }
         }
     }
+    @ViewBuilder private var voiceControls: some View {
+        if model.canMuteCall || model.canPauseCall {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                if model.canMuteCall {
+                    // Match the rendered button even if an Activity command arrived mid-tap.
+                    let requestedMute = !muted
+                    Button {
+                        model.setMicrophoneMuted(requestedMute)
+                    } label: {
+                        Label {
+                            Text(verbatim: muted ? SoriBrand.text("음소거 해제", "Unmute") : SoriBrand.text("음소거", "Mute"))
+                        } icon: {
+                            Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                        .foregroundStyle(muted ? FlightPalette.stop : FlightPalette.ink)
+                    }
+                    .buttonStyle(FlightButton(.quiet))
+                    .sensoryFeedback(.selection, trigger: muted)
+                    .accessibilityValue(muted ? SoriBrand.text("마이크 음소거", "Microphone muted") : SoriBrand.text("마이크 켜짐", "Microphone on"))
+                    .accessibilityHint(SoriBrand.text("음소거 중에도 화면 공유와 기기 조작은 계속됩니다.", "Screen sharing and phone control continue while muted."))
+                    .accessibilityIdentifier("flight.mute")
+                }
+                if model.canPauseCall {
+                    Button(action: model.pauseCall) {
+                        Label(SoriBrand.text("일시 정지", "Pause"), systemImage: "pause.fill")
+                    }
+                    .buttonStyle(FlightButton(.quiet))
+                    .accessibilityHint(SoriBrand.text("화면과 음성 전송, 기기 조작을 멈춥니다.", "Pause screen and voice transmission and phone control."))
+                    .accessibilityIdentifier("flight.pause")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var resumeAction: some View {
+        switch model.callHold {
+        case .manual, .needsSharing:
+            let displayed = model.callHold
+            let approval = displayed == .needsSharing
+            Button {
+                guard model.callHold == displayed else { return }
+                model.resumeCall()
+            } label: {
+                Label(approval ? SoriBrand.text("다시 승인하고 재개", "Approve sharing to resume") : SoriBrand.text("통화 재개", "Resume call"),
+                      systemImage: approval ? "rectangle.on.rectangle" : "play.fill")
+            }
+            .buttonStyle(FlightButton())
+            .accessibilityIdentifier(approval ? "flight.reshare" : "flight.resume")
+        case .recovering:
+            ProgressView().tint(FlightPalette.accent)
+                .accessibilityLabel(SoriBrand.text("복구 중", "Recovering"))
+        case .running, .locked:
+            EmptyView()
+        }
+    }
+
     private var stopButton: some View {
         Button(action: model.stop) {
             Label("End call", systemImage: "phone.down.fill")

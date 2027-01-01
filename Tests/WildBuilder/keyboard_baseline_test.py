@@ -10,7 +10,7 @@ BASE = "4ecf3058fa5bc94bad08ebe81e2abe79dec6ba59"
 
 
 class KeyboardBaseline(unittest.TestCase):
-    def test_only_keyboard_changes_to_app(self):
+    def test_keyboard_diagnostics_and_call_controls(self):
         changed = subprocess.check_output(
             ["git", "diff", "--name-only", BASE, "--", "iOS"], cwd=ROOT, text=True
         ).splitlines()
@@ -21,9 +21,23 @@ class KeyboardBaseline(unittest.TestCase):
             "PhoneSession.swift", "FlightLive.swift", "FlightDriver.swift", "Context.h", "Bridge.h",
             "SoriTypingReport.swift", "SoriTypingPage.swift",
             "Localizable.xcstrings", "SettingsPage.swift", "SoriPrivacy.json"))
+        allowed.update({"iOS/App/PilotAction.swift", "iOS/App/Channel.swift",
+                        "iOS/Controls/CallIsland.swift", "iOS/App/App.swift", "iOS/App/CallControl.swift",
+                        "iOS/App/Capture.swift", "iOS/App/GlideAccount.swift", "iOS/App/SoriHold.swift",
+                        "iOS/App/LiveView.swift", "iOS/App/SoriCallPresentation.swift"})
         self.assertEqual(set(changed) - allowed, set())
-        for name in ("KeyboardLayouts.json", "Channel.swift", "LaunchName.swift", "PilotAction.swift",
-                     "FlightPolicy.swift", "Capture.swift", "ControlRecovery.swift", "FlightConnector.swift",
+        # The post-pause session adds one flag to the dial request. Account
+        # storage, access, renewal and pairing must still match the baseline.
+        vault = "iOS/App/GlideAccount.swift"
+        original = subprocess.check_output(["git", "show", f"{BASE}:{vault}"], cwd=ROOT, text=True)
+        self.assertEqual((ROOT / vault).read_text().replace(", afterHold: Bool = false", "")
+                         .replace(",afterHold:afterHold", ""), original)
+        capture = (APP / "Capture.swift").read_text()
+        self.assertIn("picker.present(using: .display)", capture)
+        self.assertIn("guard stage == .picker else { return }", capture)
+        self.assertIn("guard stage == .starting, UIApplication.shared.isProtectedDataAvailable", capture)
+        for name in ("KeyboardLayouts.json", "LaunchName.swift",
+                     "FlightPolicy.swift", "ControlRecovery.swift", "FlightConnector.swift",
                      "FlightModel.swift", "SelfPair.swift", "PrivacyInfo.xcprivacy", "SoriSharing.swift"):
             self.assertEqual((APP / name).read_bytes(), subprocess.check_output(
                 ["git", "show", f"{BASE}:iOS/App/{name}"], cwd=ROOT))

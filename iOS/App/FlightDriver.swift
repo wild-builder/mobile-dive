@@ -23,6 +23,11 @@ final class FlightDriver:@unchecked Sendable {
     private var context:OpaquePointer? // Only touched on `looks`.
     private let lock=NSLock()
     private var cancelled=false
+    private var onHold=false, generation:UInt64=0
+    func fenceInputs(_ hold:Bool) {
+        lock.withLock { onHold=hold;generation &+= 1 }
+    }
+    private var admission:UInt64? {lock.withLock{cancelled || onHold ? nil:generation}}
     private var stopped:Bool { lock.withLock{cancelled} }
     func stop(){lock.withLock{cancelled=true};link.cancel()}
     private func run<T:Sendable>(on queue:DispatchQueue,_ fn:@escaping @Sendable () -> T)async ->T {
@@ -209,8 +214,9 @@ final class FlightDriver:@unchecked Sendable {
     enum Delivery {case sent, changed, uncertain}
     /// One pasteboard write and Command-V. Never retry an ambiguous result.
     func paste(_ line:KoreanLine,in bundle:String,before:TimeInterval)async->Delivery {
-        await serial { [self] in
-            guard line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed),
+        guard let epoch=admission else {return .changed}
+        return await serial { [self] in
+            guard admission==epoch,line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed),
                   !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
             return TapReceipt.consume(rr_device_paste(d,line.text)){rr_string_free($0)} == .accepted ? .sent:.uncertain
         }
@@ -229,8 +235,9 @@ final class FlightDriver:@unchecked Sendable {
     /// Back to what was in front, known only by its process. The phone's own
     /// record says which app that is. Without an answer nothing moves.
     func bringBack(_ pid:Int32)async {
+        guard let epoch=admission else {return}
         await run(on:labels) { [self] in
-            guard !stopped,pid>0,let device=link.device,
+            guard admission==epoch,!stopped,pid>0,let device=link.device,
                   let said=flight_bring_back(names.list,device,pid) else {return}
             rr_string_free(said)
         }
@@ -244,9 +251,9 @@ final class FlightDriver:@unchecked Sendable {
     /// Record the actual dispatch inside the serial queue, after its guards.
     func issueTimed(_ input:Gesture,app:String?=nil,before:TimeInterval)async ->(delivery:Delivery,started:TimeInterval?) {
         let layout = TypingLayout.current
-        guard FlightPolicy.supports(input, layout: layout) else {return (.changed,nil)}
+        guard let epoch=admission,FlightPolicy.supports(input, layout: layout) else {return (.changed,nil)}
         return await serial { [self] in
-            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return (.changed,nil)}
+            guard admission==epoch,!stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return (.changed,nil)}
             let p:UnsafeMutablePointer<CChar>?
             var began:TimeInterval?
             switch input.staying {

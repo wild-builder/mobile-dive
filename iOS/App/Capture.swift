@@ -32,10 +32,32 @@ import ImageIO
 private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let videoQueue = DispatchQueue(label: "dive.display", qos: .userInitiated)
     let audioQueue = DispatchQueue(label: "dive.voice", qos: .userInteractive)
-    private let audio = CaptureAudio()
+    private var audio = CaptureAudio()
+    // Capture callbacks stay on their respective serial queues. Once paused,
+    // no pixels or audio from that interval may enter a later call.
+    private var acceptVideo = true
+    private var acceptAudio = true
+    func setFrozen(_ frozen: Bool) {
+        videoQueue.sync {
+            acceptVideo = !frozen
+            pending = nil
+            newest = nil
+            nextRender = 0
+            lock.withLock { current = nil; videoAt = 0 }
+        }
+        audioQueue.sync {
+            acceptAudio = !frozen
+            audio = CaptureAudio()
+            lock.withLock { audioAt = 0; peak = 0 }
+        }
+    }
     private let fail: (String?, String?) -> Void
     private let lock = NSLock()
     private var sink: ((Data) -> Void)?
+    // A suspended/blank frame can precede both the protected-data event
+    // and a terminal callback. Keep only a flag, never the hidden screen.
+    private var hidden = false
+    var screenInterrupted: Bool { lock.withLock { hidden } }
     private var current: CGImage?
     private var videoAt = 0.0
     private var audioAt = 0.0
@@ -74,7 +96,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     func follow(_ pose: ScreenPose) {
         lock.withLock { shown = pose }
         videoQueue.async { [self] in
-            guard let (pixels, shape) = newest else { return }
+            guard acceptVideo, let (pixels, shape) = newest else { return }
             pending = (pixels, now, shape)
             render()
         }
@@ -141,13 +163,13 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         let diagnostic = Self.streamDiagnostic(error as NSError, domain: SCStreamErrorDomain,
                                                userStopped: SCStreamError.userStopped.rawValue)
         finish(diagnostic == nil ? nil : "Screen sharing ended. Start again when you're ready.",
-               diagnostic: diagnostic)
+               diagnostic: diagnostic ?? "owner-stop")
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard live, sample.isValid else { return }
         switch type {
         case .microphone:
-            guard sample.dataReadiness == .ready else { return }
+            guard acceptAudio, sample.dataReadiness == .ready else { return }
             do {
                 try audio.process(sample) { data, volume in
                     let destination = lock.withLock { () -> ((Data) -> Void)? in
@@ -155,7 +177,9 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         audioAt = now
                         if current != nil { firstTracks?.yield(()) }
                         peak = max(volume, peak * 0.86)
-                        return sink
+                        // Mute immediately on blank/suspended, including the
+                        // grace period for a transient iOS app transition.
+                        return hidden ? nil : sink
                     }
                     destination?(data)
                 }
@@ -179,12 +203,12 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             case .blank, .suspended:
                 pending = nil
                 newest = nil
-                lock.withLock { current = nil; videoAt = 0 }
+                lock.withLock { current = nil; videoAt = 0; hidden = true }
                 return
             default: break
             }
         }
-        guard sample.dataReadiness == .ready, let pixels = sample.imageBuffer else { return }
+        guard acceptVideo, sample.dataReadiness == .ready, let pixels = sample.imageBuffer else { return }
         let orientation = (info?[.videoOrientation] as? NSNumber)?.uint32Value
         var shape = Shape()
         if pose?.folds == true {
@@ -277,6 +301,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         }
         let change = lock.withLock { () -> (@Sendable () -> Void)? in
             guard sink != nil else { return nil }
+            hidden = false
             current = output
             videoAt = when
             if audioAt > 0 { firstTracks?.yield(()) }
@@ -297,6 +322,18 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var onPicker: (() -> Void)?
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
+    var onLocked: (() -> Bool)?
+    var onScreenGap: (() -> Void)?
+    private(set) var ownerStopped = false
+    private(set) var endedWhileHidden = false
+    private var onHold = false
+    var sharingLive: Bool { stage == .live && capture?.isCapturing == true }
+    func holdMedia(_ hold: Bool, prepareFresh: Bool = false) {
+        onHold = hold
+        media?.setFrozen(hold && !prepareFresh)
+    }
+    // No second reset when accepting the freshly checked picture.
+    func finishHold() { onHold = false }
     var latestFrame: CGImage? { media?.latestFrame }
     var lastFrameAt: TimeInterval { media?.lastFrameAt ?? 0 }
     var lastAudioAt: TimeInterval { media?.lastAudioAt ?? 0 }
@@ -486,7 +523,8 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             let output = PhoneMedia(pose: pose, pcm: pcm) { [weak self] message, diagnostic in
                 Task { @MainActor in
                     guard let self, self.stage != .ended else { return }
-                    self.streamError = diagnostic
+                    self.ownerStopped = diagnostic == "owner-stop"
+                    self.streamError = self.ownerStopped ? nil : diagnostic
                     self.end(message)
                 }
             }
@@ -505,6 +543,13 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                     try? await Task.sleep(for: .milliseconds(300))
                     guard let self, !Task.isCancelled, stage != .ended else { return }
                     let now = ProcessInfo.processInfo.systemUptime
+                    if stage == .live && onHold {
+                        // Lock/recovery have their own sleep-aware timeout. The
+                        // stream delegate still delivers stop and failure events.
+                        unavailableSince = nil
+                        microphone = MicWatch()
+                        continue
+                    }
                     if stage == .live && !stream.isCapturing { end(nil); return }
                     // During an app switch iOS may suspend the display briefly.
                     // The sink drops its old frame immediately. Allow recovery
@@ -513,6 +558,10 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         if unavailableSince == nil { unavailableSince = now }
                     } else {
                         unavailableSince = nil
+                    }
+                    if let since = unavailableSince, now - since > (pose?.folds == true ? 5 : 1.2) {
+                        onScreenGap?()
+                        if onHold { continue }
                     }
                     // Folding switches one screen off and the other on.
                     let gap: TimeInterval = pose?.folds == true ? 6 : 2
@@ -572,13 +621,20 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         })
         notices.append(center.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
                                            object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.end("Your iPhone locked, so the call ended. Start again when you’re ready.") }
+            // Already on .main. Enqueuing an extra task could deliver the
+            // lock after a rapid unlock and keep this session paused forever.
+            MainActor.assumeIsolated {
+                guard let self, self.stage != .ended else { return }
+                if self.stage == .live, self.onLocked?() == true { return }
+                self.end("Your iPhone locked, so the call ended. Start again when you’re ready.")
+            }
         })
     }
 
     private func end(_ reason: String?) {
         guard stage != .ended else { return }
         let notify = onEnd
+        endedWhileHidden = media?.screenInterrupted == true
         terminate()
         notify?(reason)
     }
@@ -592,6 +648,8 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         onApproval = nil
         onEnd = nil
         onReady = nil
+        onLocked = nil
+        onScreenGap = nil
         lastFrame = media?.note
         media?.invalidate()
         media = nil
@@ -630,6 +688,13 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     func startApprovedCapture() async {}
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
+    var onLocked: (() -> Bool)?
+    var onScreenGap: (() -> Void)?
+    let ownerStopped = false
+    let endedWhileHidden = false
+    let sharingLive = false
+    func holdMedia(_ hold: Bool, prepareFresh: Bool = false) {}
+    func finishHold() {}
     let latestFrame: CGImage? = nil
     let lastFrameAt: TimeInterval = 0
     let lastAudioAt: TimeInterval = 0

@@ -123,6 +123,28 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
 
 @MainActor final class FlightLive: ObservableObject {
     var controlsPaused = false, rejoiningCall = false
+    // Reuse the actual transition rules with synthetic time and evidence.
+    @Published private var hold = SoriHold()
+    var callHold: SoriHoldStatus { hold.status }
+    var microphoneMuted: Bool { hold.userMuted }
+    var canMuteCall: Bool { phase == .live && callHold == .running }
+    var canPauseCall: Bool { phase == .live && brain == .skydive }
+    func setMicrophoneMuted(_ value: Bool) { if canMuteCall { hold.mute(value) } }
+    func pauseCall() {
+        guard canPauseCall, callHold == .running else { return }
+        ask = nil
+        hold.pause(lock: false, manual: true, at: 1, minutes: UserDefaults.standard.integer(forKey: SoriHold.preference))
+    }
+    func resumeCall() {
+        guard canPauseCall else { return }
+        if callHold == .needsSharing { phase = .sharing; return }
+        guard callHold == .manual else { return }
+        hold.requestResume()
+        let screen = SoriHold.Evidence(authenticated: true, sharing: true, inBackground: true,
+                                       routeConnected: true, frameAfterResume: true, audioAfterResume: true,
+                                       screenVisible: true, firstPID: 2, lastPID: 2, ownPID: 1)
+        precondition(hold.complete(hold.epoch, at: 2, evidence: screen))
+    }
     let account = OfflineAccount()
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle
@@ -191,7 +213,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
-        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "recovering", "redialing", "reply", "interrupted"].contains(state)
+        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "recovering", "redialing", "muted", "hold-manual", "hold-locked", "hold-recovery", "hold-sharing", "reply", "interrupted"].contains(state)
         // One code, and the way out that fits the phone, as a call shows it.
         let missing: [String: FlightFault] = ["fault-31-call": .notFound, "fault-31-restarted": .notFoundAfterRestart, "fault-31-vpn": .notFoundThroughVPN, "fault-31-offline": .notFoundOffline]
         if let same = missing[state] {
@@ -225,7 +247,13 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         case "online":
             phase = .waking; checking = true
             todo = ["Turn off **Airplane Mode**, or join Wi-Fi. Without Wi-Fi, you’ll turn it on again in a moment."]
-        case "listening", "question", "asking", "recovering", "redialing":
+        case "listening", "question", "asking", "recovering", "redialing", "muted", "hold-manual", "hold-locked", "hold-recovery", "hold-sharing":
+            hold.mute(state == "muted")
+            if state.hasPrefix("hold-") {
+                hold.pause(lock: state != "hold-manual", manual: state == "hold-manual", at: 1, minutes: 5)
+                if state == "hold-recovery" || state == "hold-sharing" { hold.releaseLock() }
+                if state == "hold-sharing" { hold.requireSharing() }
+            }
             controlsPaused = state == "recovering"
             rejoiningCall = state == "redialing"
             if state == "question" { lastAnswer = SoriBrand.korean ? "오후 7시 30분과 8시 15분에 자리가 있어요. 몇 시로 예약할까요?" : "The 7:30 and 8:15 tables are both free. Which one should I book?" }
@@ -287,12 +315,17 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         fault=nil;installedHere=true; supportStep = .idle;checked=true;readyForLogin=true
     }
     func foreground() {}
-    func locked() { stop() }
+    func locked() {
+        guard canPauseCall else { stop(); return }
+        ask = nil
+        hold.pause(lock: true, manual: false, at: 1, minutes: 5)
+    }
+    func unlocked() { hold.releaseLock() }
     func start() {
         precondition(signedIn && !signingIn && phase == .idle)
         phase = .sharing
     }
-    func stop() { phase = .idle;checking=false;supportStep = .idle }
+    func stop() { phase = .idle; checking=false; supportStep = .idle; hold=SoriHold() }
     func signIn(_ next: Brain? = nil) {
         precondition(!signedIn && !signingIn && phase == .idle)
         if let next { use(next) }

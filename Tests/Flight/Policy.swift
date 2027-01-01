@@ -1,6 +1,47 @@
 import Foundation
 @main enum PolicyChecks {
+    static func scrollTargets() throws {
+        var cursor=PilotCursor(width:720,height:1280)
+        func stroke(_ fields:[String:Any]) throws -> (CGPoint, CGPoint) {
+            var input=fields
+            if input["type"] == nil {input["type"]="computer.scroll"}
+            guard case .action(let a)=try cursor.decode(input, now:2),
+                  case let .drag(x,y,u,v,seconds)?=a.phoneGesture,
+                  Gesture.drag(x,y,u,v,seconds).valid else {throw PilotCursor.Invalid.unsupported}
+            return (CGPoint(x:x,y:y), CGPoint(x:u,y:v))
+        }
+        _=try cursor.decode(["type":"computer.move","x":200,"y":1190], now:1)
+        let panel=try stroke(["x":468,"y":576,"dy":-8])
+        let again=try stroke(["dy":-8])
+        precondition(abs(panel.0.x-0.65)<0.001 && abs(panel.0.y-0.585)<0.001 && panel.0.y>panel.1.y)
+        precondition(again.0==panel.0 && again.1==panel.1)
+        let row=try stroke(["dx":-8,"x":360,"y":640])
+        precondition(row.0.y==row.1.y && row.0.x>row.1.x)
+        let top=try stroke(["delta_y":-20,"x":360,"y":142])
+        precondition(top.0.y<0.27 && top.0.y>top.1.y)
+        _=try cursor.decode(["type":"computer.click","x":100,"y":1200],now:1)
+        let center=try stroke(["scroll_y":-8])
+        precondition(center.0.x==0.5 && abs(center.0.y-0.635)<0.001)
+        for fields:[String:Any] in [["direction":"down"],["y":-8],["type":"computer.press","key":"PageDown"]] {
+            let (a,b)=try stroke(fields)
+            precondition(a.y>b.y && a.y<=0.78 && a.x==b.x)
+        }
+        for fields:[String:Any] in [["direction":"up"],["dy":8],["type":"computer.press","key":"PageUp"]] {
+            let (a,b)=try stroke(fields)
+            precondition(a.y<b.y && a.y>=0.21 && a.x==b.x)
+        }
+        cursor=cursor.idle
+        for bad:[String:Any] in [["dy":true],["dy":"8"],["dx":0,"dy":0],["dy":-8,"x":720],
+            ["dy":-8,"y":["relative":-2]],["dy":-8,"direction":"up"],["dy":-8,"scroll_y":8],
+            ["x":300,"y":600],["direction":"diagonal"],["direction":"down","amount":0],
+            ["type":"computer.press","key":"space"]] {
+            precondition((try? stroke(bad))==nil)
+        }
+        print("PASS scroll targeting, toolbar bounds, direction, page keys and malformed inputs")
+    }
+
     static func main()throws {
+        try scrollTargets()
         for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","Mobile Dive","1Password","Apple Store"] {
             precondition(FlightPolicy.supports(.open(name)))
         }
@@ -74,7 +115,7 @@ import Foundation
             return (a, b)
         }
         let whole = try scroll(0, -20, at: 0.51), chat = try scroll(0, -20, at: 0.4), up = try scroll(0, 20, at: 0.4), edge = try scroll(0, 20, at: 0.99)
-        precondition(abs(whole.0.y - 0.85) < 0.001 && abs(whole.1.y - 0.15) < 0.001)
+        precondition(abs(whole.0.y - 0.78) < 0.001 && abs(whole.1.y - 0.12) < 0.001)
         precondition(chat.0.y < 0.56 && chat.0.y - chat.1.y > 0.4 && up.0.y >= 0.149 && up.1.y - up.0.y > 0.6 && edge.1.y - edge.0.y > 0.29)
         let pixels = try scroll(0, 120, at: 0.5), row = try scroll(-20, 0, at: 0.2)
         precondition(abs(pixels.1.y - pixels.0.y - 120.0 / 1280) < 0.001 && row.0.y == 0.2 && row.1.y == 0.2 && row.0.x - row.1.x > 0.69)

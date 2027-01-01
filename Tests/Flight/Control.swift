@@ -31,6 +31,7 @@ import Foundation
         _ = try await DiveControlIntent(.stop).perform()
         _ = try await DiveControlIntent(.refresh).perform()
         precondition(ControlHost.presses == [.start,.stop,.stop,.refresh] && requests.take() == nil)
+        try await checkActivityActions()
         await checkControlSync()
         requests.ask(.start)
         precondition(requests.take() == .start && requests.take() == nil)
@@ -61,6 +62,54 @@ import Foundation
         precondition(gate.sample(own,at:4.31) == nil)
         precondition(gate.sample(one,at:4.32) == nil)
         print("PASS background button, explicit stop, original shortcut and stable foreground")
+    }
+
+    @MainActor static func checkActivityActions() async throws {
+        let oldPresses = ControlHost.presses
+        defer { LiveControlFence.current = nil; ControlHost.presses = oldPresses }
+        ControlHost.presses = []
+        let live = CallActionState(hold: "running", canPause: true)
+        let decoded = try JSONDecoder().decode(CallActionState.self, from: JSONEncoder().encode(live))
+        precondition(decoded == live)
+        let mute = DiveControlIntent(.mute, token: live.revision)
+        _ = try await mute.perform()
+        precondition(ControlHost.presses.isEmpty) // fresh process
+        LiveControlFence.current = live
+        _ = try await DiveControlIntent(.mute).perform()
+        _ = try await DiveControlIntent(.unmute, token: live.revision).perform()
+        _ = try await DiveControlIntent(.resume, token: live.revision).perform()
+        _ = try await mute.perform()
+        _ = try await DiveControlIntent(.pause, token: live.revision).perform()
+        precondition(ControlHost.presses == [.mute, .pause])
+        let manual = CallActionState(callID: live.callID, muted: true, hold: "manual", canPause: true)
+        LiveControlFence.current = manual
+        _ = try await mute.perform()
+        _ = try await DiveControlIntent(.unmute, token: manual.revision).perform()
+        let resume = DiveControlIntent(.resume, token: manual.revision)
+        _ = try await resume.perform()
+        let running = CallActionState(callID: live.callID, muted: true, hold: "running", canPause: true)
+        LiveControlFence.current = running
+        _ = try await DiveControlIntent(.unmute, token: running.revision).perform()
+        precondition(ControlHost.presses == [.mute, .pause, .resume, .unmute])
+        for hold in ["locked", "recovering", "needsSharing", "connecting", "unknown"] {
+            let state = CallActionState(callID: live.callID, hold: hold, canPause: true)
+            precondition(state.microphoneAction == nil && state.pauseAction == nil)
+            LiveControlFence.current = state
+            _ = try await resume.perform()
+            _ = try await DiveControlIntent(.resume, token: state.revision).perform()
+            _ = try await DiveControlIntent(.unmute, token: state.revision).perform()
+        }
+        let stop = DiveControlIntent(.stop, token: live.callID)
+        _ = try await stop.perform()
+        let other = CallActionState(hold: "running")
+        LiveControlFence.current = other
+        _ = try await mute.perform()
+        _ = try await resume.perform()
+        _ = try await stop.perform()
+        _ = try await DiveControlIntent(.pause, token: other.revision).perform()
+        _ = try await DiveControlIntent(.mute, token: other.revision).perform()
+        precondition(ControlHost.presses == [.mute, .pause, .resume, .unmute, .stop, .mute])
+        print("PASS activity controls, stale action rejection, mute, pause, resume and stop")
     }
 
     @MainActor static func checkControlSync() async {

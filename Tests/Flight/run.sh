@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|recovering|redialing|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|recovering|redialing|reply|interrupted|reconnect|fault-[1-7][0-9]|fault-31-*|shared|muted|hold-manual|hold-locked|hold-recovery|hold-sharing|offline|online|open-*|mind|local|local-load|local-setup|local-failed|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -221,7 +221,7 @@ for p in sorted(Path('.').glob('att-*')):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help connect options local openrouter asking question settings tap target fault report reconnect ready sharing korean-ready korean-keyboard sharing-consent sharing-policy; do
+for state in guest help connect options local openrouter asking question settings tap target fault report reconnect ready sharing korean-ready korean-keyboard sharing-consent sharing-policy muted hold-manual hold-locked hold-recovery hold-sharing; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test-*.log >results.txt

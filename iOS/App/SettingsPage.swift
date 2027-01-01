@@ -35,6 +35,7 @@ struct SettingsPage: View {
     private var muted: Bool { microphone == .denied }
     private var silent: Bool { !unknown && alerts != .authorized }
 
+    @AppStorage(SoriHold.preference) private var pauseMinutes = 5
     @AppStorage("sori.appearance") private var appearance = "system"
     @AppStorage("sori.animations") private var animations = true
 
@@ -142,6 +143,17 @@ struct SettingsPage: View {
                 FlightRow(title: "Korean typing diagnostics", icon: "gauge.with.dots.needle.50percent") { RowArrow() }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("settings.typingDiagnostics")
+            if brain == .skydive {
+                FlightRow(title: "Pause limit", note: "End the call if it stays paused this long.", icon: "timer") {
+                    Picker("Pause limit", selection: $pauseMinutes) {
+                        ForEach([1, 3, 5, 10], id: \.self) { minutes in
+                            Text(verbatim: SoriBrand.text("\(minutes)분", "\(minutes) min")).tag(minutes)
+                        }
+                    }
+                    .labelsHidden().pickerStyle(.menu).tint(FlightPalette.accent)
+                    .accessibilityIdentifier("settings.pauseMinutes")
+                }
+            }
         }
         .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
     }

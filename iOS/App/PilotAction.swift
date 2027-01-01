@@ -46,6 +46,9 @@ struct PilotCursor {
     /// Where the screen is in the picture. After a fold it has bars around it.
     let area: CGRect
     private(set) var point: CGPoint?
+    // A click (often in the address bar) isn't a request to scroll that bar.
+    // Only a deliberate move or an anchored scroll selects a panel.
+    private var scrollPoint: CGPoint?
     var holding: Bool { contact != nil }
     private var contact: (start: CGPoint, began: TimeInterval)?
 
@@ -101,6 +104,65 @@ struct PilotCursor {
         return .drag(CGPoint(x: from.x, y: up ? begin : 1 - begin), CGPoint(x: to.x, y: up ? end : 1 - end), time)
     }
 
+    /// Only for recovering from a rejected move. The regular decoder
+    /// still checks the full command and both viewport bounds afterwards.
+    static func independentScroll(_ body: [String: Any]) -> Bool {
+        guard body["type"] as? String == "computer.scroll" else { return false }
+        return ["x","y"].allSatisfy { name in
+            body[name] is NSNumber || (body[name] as? [String:Any])?["absolute"] is NSNumber
+        }
+    }
+
+    // Keep input coordinates distinct from wheel deltas. Older calls used
+    // just y for a vertical delta. Reject ambiguous or malformed inputs.
+    private mutating func scroll(_ body: [String:Any]) throws -> PilotCommand {
+        func component(_ names: [String]) throws -> Double? {
+            let values = names.compactMap { body[$0] }
+            guard !values.isEmpty else { return nil }
+            guard values.count == 1, let value = number(values[0]) else { throw Invalid.bounds }
+            return value
+        }
+        let rawX = try component(["dx", "delta_x", "scroll_x"])
+        let rawY = try component(["dy", "delta_y", "scroll_y"])
+        let anchored = rawX != nil || rawY != nil || body["direction"] != nil
+        var dx = rawX ?? 0, dy = rawY ?? 0
+        if body["direction"] != nil {
+            guard rawX == nil, rawY == nil, let name = body["direction"] as? String else { throw Invalid.unsupported }
+            let amount = try component(["amount"]) ?? 8
+            guard amount > 0 else { throw Invalid.bounds }
+            switch name.lowercased() {
+            case "down": dy = -amount
+            case "up": dy = amount
+            case "right": dx = -amount
+            case "left": dx = amount
+            default: throw Invalid.unsupported
+            }
+        } else if !anchored {
+            guard body["x"] == nil, let y = number(body["y"]) else { throw Invalid.bounds }
+            dy = y
+        }
+        guard dx != 0 || dy != 0 else { throw Invalid.bounds }
+        var target = scrollPoint
+        if anchored && (body["x"] != nil || body["y"] != nil) {
+            // A relative offset requires a real previous pointer. A missing
+            // axis can use the previous panel or the middle of the screen.
+            if point == nil && (body["x"] is [String:Any] || body["y"] is [String:Any]) {
+                for axis in ["x","y"] where (body[axis] as? [String:Any])?["relative"] != nil { throw Invalid.order }
+            }
+            target = try position(body, relativeTo: point ?? CGPoint(x: 0.5, y: 0.5))
+        }
+        let horizontal = abs(dx) > abs(dy)
+        let delta = horizontal ? dx : dy
+        let span = horizontal ? Double(width) * area.width : Double(height) * area.height
+        guard span.isFinite, span > 0 else { throw Invalid.bounds }
+        let distance = abs(delta) <= 3 ? 0.09 : abs(delta) <= 12 ? 0.27 : abs(delta) <= 40 ? 0.70
+            : min(0.70, max(0.09, abs(delta) / span))
+        let (from, to) = Gesture.stroke(distance, ahead: delta < 0, sideways: horizontal, at: target)
+        // An inline scroll location must not authorize a later coordinate-free click.
+        scrollPoint = target
+        return .action(.drag(from, to, 0.16))
+    }
+
     mutating func decode(_ body: [String:Any], now: TimeInterval) throws -> PilotCommand {
         guard let kind = body["type"] as? String,
               number(body["count"] ?? 1) == 1, number(body["clicks"] ?? 1) == 1 else { throw Invalid.unsupported }
@@ -108,6 +170,7 @@ struct PilotCursor {
         if let contact, now - contact.began > 6 { throw Invalid.order }
         guard contact == nil || ["computer.move", "computer.release", "computer.inspect",
                                  "computer.sleep", "computer.wait"].contains(kind) else { throw Invalid.order }
+        if !["computer.scroll","computer.move","computer.inspect","computer.wait"].contains(kind) { scrollPoint = nil }
         if kind == "computer.hotkey" || kind == "computer.press" {
             let action = try Shortcut.action(body, modifiers: modifiers)
             switch action {
@@ -145,7 +208,7 @@ struct PilotCursor {
         case "computer.move", "computer.click":
             let next = try position(body, relativeTo: point)
             point = next
-            if kind == "computer.move" { return .position }
+            if kind == "computer.move" { scrollPoint = next; return .position }
             return .action(link ? .openLink(next) : right ? .hold(next, Gesture.press) : .tap(next))
         case "computer.drag", "computer.hold":
             guard body["key"] == nil || body["key"] as? String == "left" else { throw Invalid.unsupported }
@@ -167,18 +230,7 @@ struct PilotCursor {
             self.point = end
             if start.start == end { return .action(.hold(end, min(5, max(Gesture.press, now - start.began)))) }
             return .action(Self.swipe(start.start, end, min(0.55, max(0.18, now - start.began))))
-        case "computer.scroll":
-            let dx = number(body["dx"] ?? body["delta_x"]) ?? 0
-            let dy = number(body["dy"] ?? body["delta_y"] ?? body["y"]) ?? 0
-            guard dx != 0 || dy != 0 else { throw Invalid.bounds }
-            let horizontal = abs(dx) > abs(dy)
-            let delta = horizontal ? dx : dy
-            // A quick finger loses a little distance before the page follows it.
-            // More than the instructions name is a distance in pixels.
-            let distance = abs(delta) <= 3 ? 0.09 : abs(delta) <= 12 ? 0.27 : abs(delta) <= 40 ? 0.70
-                : min(0.70, max(0.09, abs(delta) / Double(horizontal ? width : height)))
-            let (from, to) = Gesture.stroke(distance, ahead: delta < 0, sideways: horizontal, at: point)
-            return .action(.drag(from, to, 0.16))
+        case "computer.scroll": return try scroll(body)
         default: throw Invalid.unsupported
         }
     }
@@ -368,7 +420,7 @@ private enum Shortcut {
             }
         }
         if mods == ["shift"], key == "tab" { return .key("shift+tab") }
-        if mods == ["shift"], key == "space" { return .key("pageup") }
+        if mods == ["shift"], key == "space" { return .key("shift+space") }
         if mods == ["shift"], key == "f3" { return .key("findprevious") }
         guard mods.isEmpty else { throw PilotCursor.Invalid.unsupported }
         switch key {
@@ -386,7 +438,8 @@ private enum Shortcut {
         case "addbookmark", "bookmark", "bookmarkpage": return .key("bookmark")
         case "f3", "findnext": return .key("findnext")
         case "findprev", "findprevious": return .key("findprevious")
-        case "space", "scrolldown": return .key("pagedown")
+        case "space": return .key("space")
+        case "scrolldown": return .key("pagedown")
         case "scrollup": return .key("pageup")
         case "left", "right", "up", "down": return .key("arrow" + key)
         case "home", "tab", "pageup", "pagedown", "end", "selectall", "escape", "backspace",
@@ -518,7 +571,11 @@ enum PilotReply {
 
 extension PilotAction {
     var phoneGesture:Gesture? {
-        switch self {
+        if case .key(let key) = self, key == "pageup" || key == "pagedown" {
+            let (a,b) = Gesture.stroke(0.60, ahead: key == "pagedown", sideways: false, at: nil)
+            return .drag(a.x, a.y, b.x, b.y, 0.20)
+        }
+        return switch self {
         case .open(let name):.open(name)
         case .home:.home
         case .spotlight:.spotlight

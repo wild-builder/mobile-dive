@@ -69,6 +69,74 @@ import XCTest
         button(talk, "flight.start")
     }
 
+    func testMutePauseAndResume() {
+        let app = open("--test-paired", "--test-signed-in", "--test-preview", "listening",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { app.terminate() }
+        visible(app, "통화가 연결됐어요")
+        button(app, "flight.mute").tap()
+        visible(app, "마이크 음소거")
+        XCTAssertTrue(button(app, "flight.mute").label.contains("음소거 해제"))
+        XCTAssertTrue(app.buttons["flight.send"].exists)
+        capture(app, "muted")
+        button(app, "flight.pause").tap()
+        visible(app, "통화 일시 정지")
+        XCTAssertFalse(app.buttons["flight.send"].exists)
+        XCTAssertFalse(app.buttons["flight.mute"].exists)
+        XCTAssertFalse(app.buttons["flight.allow"].exists)
+        button(app, "flight.stop")
+        capture(app, "hold-manual")
+        button(app, "flight.resume").tap()
+        visible(app, "마이크 음소거")
+        button(app, "flight.mute").tap()
+        visible(app, "통화가 연결됐어요")
+        button(app, "flight.pause").tap()
+        visible(app, "통화 일시 정지")
+        button(app, "flight.stop").tap()
+        button(app, "flight.start")
+    }
+
+    func testUnlockStatesAndPermission() {
+        // The UI double presents fixed states. No lock event or real sharing panel.
+        for (key, title) in [("hold-locked", "Paused while locked"),
+                             ("hold-recovery", "Restoring the call"),
+                             ("hold-sharing", "Screen sharing required")] {
+            let app = open("--test-paired", "--test-signed-in", "--test-preview", key)
+            defer { app.terminate() }
+            visible(app, title)
+            for blocked in ["flight.send", "flight.pause", "flight.allow", "flight.resume", "flight.mute"] {
+                XCTAssertFalse(app.buttons[blocked].exists)
+            }
+            button(app, "flight.stop")
+            capture(app, key)
+            if key == "hold-sharing" {
+                button(app, "flight.reshare").tap()
+                visible(app, "Share your screen")
+            } else {
+                XCTAssertFalse(app.buttons["flight.reshare"].exists)
+            }
+            button(app, "flight.stop").tap()
+            button(app, "flight.start")
+        }
+    }
+
+    func testPauseTimeout() {
+        let app = open("--test-paired", "--test-signed-in",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        button(app, "flight.settings").tap()
+        let picker = button(app, "settings.pauseMinutes")
+        XCTAssertTrue(picker.label.contains("5분") || (picker.value as? String) == "5분")
+        picker.tap()
+        button(app, "10분").tap()
+        app.terminate()
+
+        let again = open("--test-paired", "--test-signed-in", "--test-keep-settings")
+        defer { again.terminate() }
+        button(again, "flight.settings").tap()
+        let saved = button(again, "settings.pauseMinutes")
+        XCTAssertTrue(saved.label.contains("10 min") || (saved.value as? String) == "10 min")
+    }
+
     func testPairingRecovery() {
         let app=open("--test-paired","--test-signed-in","--test-repair","--test-missing")
         defer {app.terminate()}

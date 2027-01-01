@@ -88,7 +88,11 @@ enum Gesture:Codable, Equatable {
         let lane=min(max((sideways ? place?.y:place?.x).map(Double.init) ?? 0.5,0.1),0.9)
         let covered = !sideways && middle<0.43
         // Mirrored for the other way. It ends clear of the clock.
-        let start=min(max((ahead ? middle:1-middle)+min(far/2,ahead && covered ? 0.13:0.35),0.12+min(far,0.3)),0.85)
+        // Stay above bottom toolbars and below top chrome. A short upper
+        // panel should keep the press inside that panel even for a long swipe.
+        let short = ahead && covered
+        let start=min(max((ahead ? middle:1-middle)+min(far/2,short ? 0.13:0.35),
+                          0.12+min(far,short ? 0.09:0.3)),sideways ? 0.85:0.78)
         let end=max(start-far,0.12)
         func point(_ v:Double)->CGPoint {
             let v=ahead ? v:1-v

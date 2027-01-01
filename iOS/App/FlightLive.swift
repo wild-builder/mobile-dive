@@ -11,7 +11,7 @@ import AVFAudio
     private let desk = NoticeDesk()
     private lazy var notices = SessionNotices.local(desk) { [weak self] words in self?.speak(words) }
     private lazy var voice = SpokenReply(microphone)
-    private func speak(_ words:String){if phase == .live {voice.say(words)}}
+    private func speak(_ words:String){if phase == .live,!hold.blocked {voice.say(words)}}
     @Published private(set) var signedIn=false
     @Published private(set) var signingIn=false
     @Published private(set) var phase=SoloPhase.idle {
@@ -143,15 +143,222 @@ import AVFAudio
     func foreground(){
         controls.publish()
         // The owner may be here to answer. The call goes on until they stop it.
-        if phase == .live {voice.begin(systemSpeech:capture?.systemSpeech ?? false)}
+        if canPauseCall, hold.locked, app.isProtectedDataAvailable { unlocked() }
+        if phase == .live, !hold.blocked {voice.begin(systemSpeech:capture?.systemSpeech ?? false)}
         guard phase == .idle,!signingIn else {return}
         account.restoreIfNeeded();signedIn=connected
         if let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
     }
-    /// The phone locked. iOS closes its controls and the screen with it.
-    func locked(){
-        finish(phase == .live ? .session("Your iPhone locked, so the call ended. Start again when you’re ready."):nil,code:"locked")
+    // MARK: Owner-controlled media and input
+    @Published private var hold = SoriHold()
+    private var holdTask: Task<Void, Never>?
+    private var replacementRequired = false
+    private var observedDataLock = false
+    private var approvedRestart: PhoneSession?
+    private var resumeDialBegan: Double?
+    private var holdEpoch: UInt64 { hold.epoch }
+    var callHold: SoriHoldStatus { hold.status }
+    var microphoneMuted: Bool { hold.userMuted }
+    var canPauseCall: Bool { phase == .live && brain == .skydive }
+    var canMuteCall: Bool { phase == .live && !hold.blocked }
+
+    private func publishMediaState() {
+        microphone.setPrivacy(muted: hold.userMuted, held: hold.blocked)
+        (session as? PhoneSession)?.setUserMuted(hold.userMuted)
+        if hold.quiet { level = 0 }
+        activity.setControls(muted: hold.userMuted, hold: callHold.rawValue, canPause: canPauseCall)
     }
+    func setMicrophoneMuted(_ value: Bool) {
+        guard canMuteCall, app.isProtectedDataAvailable, hold.userMuted != value else { return }
+        hold.mute(value)
+        publishMediaState()
+    }
+    func pauseCall() {
+        guard canPauseCall, !hold.blocked, app.isProtectedDataAvailable else { return }
+        enterHold(manual: true, locked: false)
+    }
+    func resumeCall() {
+        guard canPauseCall, app.isProtectedDataAvailable else { return }
+        guard !hold.expired(at: SoriHold.time) else { stop(); return }
+        switch callHold {
+        case .manual:
+            hold.requestResume()
+            recoverHold()
+        case .needsSharing:
+            // A revoked display stream is never reopened by a timer or intent.
+            // The owner has to request a new share in the foreground.
+            guard app.applicationState == .active, sharingReady, signedIn, PairStore.present else { return }
+            tries=0;follow = .start
+            finish(nil,code:"share-again",restartFromHold:true)
+        default: break
+        }
+    }
+    func locked() {
+        guard canPauseCall else {
+            finish(phase == .live ? .session("Your iPhone locked, so the call ended. Start again when you’re ready."):nil,code:"locked")
+            return
+        }
+        if !app.isProtectedDataAvailable { observedDataLock = true }
+        guard !hold.locked else { return }
+        enterHold(manual:false,locked:true)
+    }
+    func unlocked() {
+        guard canPauseCall, hold.locked, app.isProtectedDataAvailable else { return }
+        guard !hold.expired(at:SoriHold.time) else { stop();return }
+        observedDataLock=false
+        hold.releaseLock()
+        if callHold == .recovering { recoverHold() }
+        else { publishMediaState() } // Manual pause survives a lock/unlock.
+    }
+
+    private func enterHold(manual:Bool,locked:Bool) {
+        guard canPauseCall, let rtc=session as? PhoneSession else { stop();return }
+        holdTask?.cancel();holdTask=nil;resumeDialBegan=nil
+        hold.pause(lock:locked,manual:manual,at:SoriHold.time,
+                   minutes:UserDefaults.standard.integer(forKey:SoriHold.preference))
+        driver?.fenceInputs(true)
+        if pending { driver?.stop();replacementRequired=true }
+        microphone.setPrivacy(muted:hold.userMuted,held:true)
+        rtc.setHeld(true)
+        revision &+= 1
+        rtc.fence()
+        ask=nil;desk.withdraw()
+        voice.stop()
+        monitor?.cancel(); monitor=nil
+        notices.recovered()
+        pending=false;arriving=0;tapped=0;tapBegan=0
+        lastApp=nil;outside=0;pid=0
+        if lineUp == .infinity { call?.cancel();rtc.close() }
+        capture?.holdMedia(true)
+        publishMediaState()
+        if callHold == .recovering { recoverHold() }
+    }
+
+    private func requireNewShare() {
+        guard canPauseCall, hold.blocked, !hold.needsSharing else { return }
+        holdTask?.cancel();holdTask=nil;resumeDialBegan=nil
+        hold.requireSharing()
+        let old=capture
+        old?.onEnd=nil
+        capture=nil
+        call?.cancel(); call=nil
+        session?.close()
+        driver?.stop()
+        publishMediaState()
+        Task { await old?.stop() }
+    }
+
+    /// Wait for a new *unlocked* screen. A wake or a frame alone cannot resume.
+    private func recoverHold() {
+        guard canPauseCall, callHold == .recovering, app.isProtectedDataAvailable else { return }
+        guard let screen=capture, let rtc=session as? PhoneSession else { requireNewShare();return }
+        let id=ticket, generation=hold.epoch, cutoff=now
+        let inTime = { [weak self] in
+            guard let self else {return false}
+            return !Task.isCancelled && self.ticket==id && self.phase == .live &&
+                self.hold.mayResume(generation,at:SoriHold.time) && self.app.isProtectedDataAvailable
+        }
+        publishMediaState()
+        screen.holdMedia(true,prepareFresh:true)
+        holdTask?.cancel()
+        holdTask=Task { @MainActor [weak self, screen] in
+            guard let self else {return}
+            var began:Double?
+            var earliest=cutoff
+            while inTime() {
+                do { try await Task.sleep(for:.milliseconds(180)) } catch {return}
+                guard inTime() else {return}
+                guard self.app.applicationState == .background else {
+                    // Don't authorize the call screen as the outside application.
+                    earliest=self.now;began=nil
+                    continue
+                }
+                if began == nil {began=SoriHold.time}
+                if SoriHold.time - (began ?? 0) > 14 {self.requireNewShare();return}
+                guard self.sharingReady else {self.stop();return}
+                guard screen.sharingLive, self.tunnel?.connected==true,
+                      screen.lastFrameAt>earliest,screen.lastAudioAt>cutoff,
+                      self.now-screen.lastAudioAt<2,let image=screen.latestFrame,ScreenFrame.hasContrast(image),
+                      let old=self.driver else {continue}
+                var front:FlightScene?
+                if !self.replacementRequired {front=await old.current(budget:900)}
+                guard inTime() else {return}
+                if front?.valid != true {
+                    front=await self.replaceDriver(id,old:old)
+                    guard inTime() else {return}
+                    guard front?.valid == true else {continue}
+                    self.driver?.fenceInputs(true)
+                    self.replacementRequired=false
+                }
+                guard let first=front?.pid, first>0,first != ProcessInfo.processInfo.processIdentifier else {continue}
+                if rtc.canContinueAfterHold {
+                    do {try await Task.sleep(for:.milliseconds(100))} catch {return}
+                    guard inTime() else {return}
+                    if await self.acceptResume(rtc,screen:screen,id:id,generation:generation,after:earliest,first:first) {return}
+                    continue
+                }
+                // The prior RTC connection ended, or had unfinished commands.
+                // Never replay an interrupted gesture, text, or approval.
+                guard rtc.mayRejoin else { self.stop();return }
+                let next=PhoneSession()
+                next.resumeAfterHold(from:rtc)
+                rtc.close()
+                next.setHeld(true)
+                next.setUserMuted(self.hold.userMuted)
+                self.lineUp = .infinity
+                self.resumeDialBegan=SoriHold.time
+                self.session=next
+                self.microphone.use(next.voice)
+                self.wire(next,id)
+                let boundary=earliest
+                next.onConnected={ [weak self,weak next,weak screen] in
+                    guard let self,let next,let screen,
+                          await self.acceptResume(next,screen:screen,id:id,generation:generation,after:boundary,first:first)
+                    else {throw CancellationError()}
+                }
+                self.call=Task { @MainActor [weak self] in
+                    guard let self,inTime(),self.sharingReady,self.session===next else {return}
+                    do {try await next.connect(account:self.account,capture:screen,earlier:nil)}
+                    catch {
+                        guard self.ticket==id,self.session===next else {return}
+                        if self.hold.mayResume(generation,at:SoriHold.time) {self.requireNewShare()}
+                        else if !self.hold.blocked {self.dropped(id,next,self.readable(error),code:"resume-error")}
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    private func acceptResume(_ rtc:PhoneSession,screen:PhoneCapture,id:UUID,generation:UInt64,
+                              after cutoff:Double,first:Int32) async -> Bool {
+        guard !Task.isCancelled,ticket==id,phase == .live,hold.mayResume(generation,at:SoriHold.time),
+              app.isProtectedDataAvailable,app.applicationState == .background,let check=driver,
+              let again=await check.current(budget:1000),again.valid,let last=again.pid,
+              !Task.isCancelled,ticket==id,phase == .live,session===rtc,capture===screen,driver===check,
+              let frame=screen.latestFrame else {return false}
+        let evidence=SoriHold.Evidence(authenticated:app.isProtectedDataAvailable,
+            sharing:screen.sharingLive && sharingReady,inBackground:app.applicationState == .background,
+            routeConnected:tunnel?.connected==true,frameAfterResume:screen.lastFrameAt>cutoff,
+            audioAfterResume:screen.lastAudioAt>cutoff && now-screen.lastAudioAt<2,
+            screenVisible:ScreenFrame.hasContrast(frame),firstPID:first,lastPID:last,
+            ownPID:ProcessInfo.processInfo.processIdentifier)
+        guard rtc.canContinueAfterHold,hold.complete(generation,at:SoriHold.time,evidence:evidence) else {return false}
+        resumeDialBegan=nil
+        screen.finishHold()
+        check.fenceInputs(false)
+        recovery.restored();rejoins=0
+        lastContext=now;pid=last;outside=last;changed=cutoff;revision &+= 1
+        askedAt=now;renewedAt=now;lineUp=now
+        rtc.setHeld(false)
+        publishMediaState()
+        rtc.changeView(revision,after:cutoff)
+        rtc.arm()
+        supervise(id)
+        holdTask=nil
+        return true
+    }
+
 
     // MARK: Answering Skydive
     func allow(_ yes:Bool){
@@ -160,7 +367,7 @@ import AVFAudio
         goBack()
     }
     private func choose(_ id:UUID,_ yes:Bool){
-        guard phase == .live,ask?.id==id else {return}
+        guard phase == .live,!hold.blocked,app.isProtectedDataAvailable,ask?.id==id else {return}
         session?.answer(id,yes)
         askedAt=now
         voice.stop()
@@ -168,7 +375,7 @@ import AVFAudio
         desk.withdraw()
     }
     @discardableResult func reply(_ words:String)->Bool {
-        guard phase == .live,session?.say(words)==true else {return false}
+        guard phase == .live,!hold.blocked,app.isProtectedDataAvailable,session?.say(words)==true else {return false}
         askedAt=now
         voice.stop()
         goBack()
@@ -176,16 +383,17 @@ import AVFAudio
     }
     /// Back to where Skydive was working, once the owner has answered here.
     private func goBack(){
-        guard phase == .live,app.applicationState == .active,let driver else {return}
-        let app=lastApp,pid=outside
+        guard phase == .live,!hold.blocked,app.isProtectedDataAvailable,app.applicationState == .active,let driver else {return}
+        let app=lastApp,pid=outside, epoch=hold.epoch
         Task {
+            guard phase == .live,!hold.blocked,hold.epoch==epoch,self.driver===driver,self.app.isProtectedDataAvailable else {return}
             if let app {_=await driver.issue(.open("App"),app:app,before:now+3)}
             else {await driver.bringBack(pid)}
         }
     }
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
-        guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
+        guard phase == .live,!hold.blocked,app.isProtectedDataAvailable,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
         _=await driver.issue(.open("Mobile Dive"),app:own,before:now+3)
     }
     func dismissError(){fault=nil;status="";checked=false}
@@ -620,6 +828,12 @@ import AVFAudio
     private func present(_ id:UUID,fromControl:Bool=false){
         guard sharingReady else {stop();return}
         let service=dial(), sound=microphone
+        if let previous=approvedRestart,let rtc=service as? PhoneSession {
+            rtc.resumeAfterHold(from:previous)
+        }
+        approvedRestart=nil
+        sound.setPrivacy(muted:hold.userMuted,held:false)
+        (service as? PhoneSession)?.setUserMuted(hold.userMuted)
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
@@ -647,8 +861,27 @@ import AVFAudio
                 link?.mark(prepared ? "voice-output-ready":"voice-output-unavailable")
             }
         }
-        screen.onEnd={ [weak self] failure in
-            guard let self,self.ticket==id else {return}
+        screen.onLocked={ [weak self] in
+            guard let self,self.ticket==id,self.canPauseCall else {return false}
+            self.locked()
+            return true
+        }
+        screen.onScreenGap={ [weak self] in
+            guard let self,self.ticket==id,self.canPauseCall,!self.hold.blocked else {return}
+            if !self.app.isProtectedDataAvailable {self.locked()}
+            else {self.enterHold(manual:false,locked:false)}
+        }
+        screen.onEnd={ [weak self,weak screen] failure in
+            guard let self,self.ticket==id,let screen,self.capture===screen else {return}
+            if !screen.ownerStopped,self.canPauseCall {
+                if !self.app.isProtectedDataAvailable { self.locked() }
+                if screen.endedWhileHidden && !self.hold.blocked {
+                    // The stream can end before the lock notice. Wait for the
+                    // owner in the foreground instead of restarting capture.
+                    self.enterHold(manual:true,locked:false)
+                }
+                if self.hold.blocked { self.requireNewShare();return }
+            }
             if let (step,code)=self.capture?.failure {self.link?.mark(step.rawValue,note:String(code))}
             if failure != nil,self.phase == .sharing,self.capture?.systemSpeech==true {
                 self.link?.mark("system-media-failed")
@@ -678,7 +911,7 @@ import AVFAudio
                         self.todo=[];self.status="Keep Mobile Dive open."
                         // Its steps take seconds. iOS only lets an open app show this,
                         // and a call works without it.
-                        if self.brain == .phone {
+                        if self.brain == .phone || self.brain == .skydive {
                             do {try self.activity.begin {}} catch {self.link?.mark("island-off",note:String((error as NSError).code))}
                         }
                     }
@@ -687,7 +920,7 @@ import AVFAudio
                     self.audit("connecting")
                     guard self.sharingReady else { throw CancellationError() }
                     try await service.connect(account:self.account,capture:screen,earlier:nil)
-                } catch is CancellationError {if self.ticket==id {self.stop()}}
+                } catch is CancellationError {if self.ticket==id,!self.hold.blocked,self.session===service {self.stop()}}
                 catch {
                     let failure=self.readable(error)
                     let code=self.knownPhase=="opening-home" ? "home-failed" :
@@ -714,45 +947,45 @@ import AVFAudio
         screen.present()
     }
     private func wire(_ service:any PhoneCall,_ id:UUID){
-        service.valid={ [weak self] in self?.mediaReady(id)==true }
-        service.clear={ [weak self] in self?.ready(id)==true }
-        service.onAnswer={ [weak self] value in
-            guard let self,self.ticket==id else {return}
+        service.valid={ [weak self, weak service] in service != nil && self?.session===service && self?.mediaReady(id)==true }
+        service.clear={ [weak self, weak service] in service != nil && self?.session===service && self?.ready(id)==true }
+        service.onAnswer={ [weak self, weak service] value in
+            guard let self,let service,self.session===service,self.ticket==id,!self.hold.blocked else {return}
             self.lastAnswer=value
             self.notices.answer(value)
         }
-        service.onStep={ [weak self] event in
-            guard let self,self.ticket==id,!self.recovery.paused else {return}
+        service.onStep={ [weak self, weak service] event in
+            guard let self,let service,self.session===service,self.ticket==id,!self.hold.blocked,!self.recovery.paused else {return}
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
             case .review:self.notices.issue("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead.")
             }
         }
-        service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
-        (service as? RouterCall)?.controls={ [weak self] in await self?.driver?.controls() }
-        (service as? RouterCall)?.onStage={ [weak self] in if self?.ticket==id {self?.activity.show($0)} }
+        service.onFrame={ [weak self, weak service] in if let service,self?.session===service,self?.ticket==id {self?.frames+=1} }
+        (service as? RouterCall)?.controls={ [weak self, weak service] in guard let service,self?.session===service else {return nil};return await self?.driver?.controls() }
+        (service as? RouterCall)?.onStage={ [weak self, weak service] in if let service,self?.session===service,self?.ticket==id {self?.activity.show($0)} }
         service.onError={ [weak self,weak service] reason in
             if let self,let service {self.dropped(id,service,reason,code:"service-end")}
         }
-        service.onHangup={ [weak self] in if self?.ticket==id {self?.finish(nil,code:"hangup")} }
-        service.onAsk={ [weak self] request in
-            guard let self,self.ticket==id,self.phase == .live else {return false}
+        service.onHangup={ [weak self, weak service] in if let service,self?.session===service,self?.ticket==id,self?.hold.blocked==false {self?.finish(nil,code:"hangup")} }
+        service.onAsk={ [weak self, weak service] request in
+            guard let self,let service,self.session===service,self.ticket==id,self.phase == .live,!self.hold.blocked,self.app.isProtectedDataAvailable else {return false}
             self.ask=request
             self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
-            return self.ticket==id
+            return self.ticket==id && self.session===service && !self.hold.blocked && self.ask?.id==request.id
         }
-        service.onAsked={ [weak self] request in
-            guard let self,self.ask?.id==request.id || self.ask==nil else {return}
+        service.onAsked={ [weak self, weak service] request in
+            guard let self,let service,self.session===service,self.ask?.id==request.id || self.ask==nil else {return}
             self.ask=nil
             self.desk.withdraw()
         }
-        service.onTrouble={ [weak self] note in
-            if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
+        service.onTrouble={ [weak self, weak service] note in
+            if let service,self?.session===service,self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
         }
-        service.perform={ [weak self] action in
-            guard let self else {throw CancellationError()}
+        service.perform={ [weak self, weak service] action in
+            guard let self,let service,self.session===service else {throw CancellationError()}
             return try await self.deliver(action,id:id)
         }
     }
@@ -762,6 +995,11 @@ import AVFAudio
     /// the same screen and microphone. Nothing that was planned is repeated.
     private func dropped(_ id:UUID,_ service:any PhoneCall,_ reason:FlightFault?,code:String){
         guard ticket==id,session===service else {return}
+        if hold.blocked {
+            service.close()
+            if resumeDialBegan != nil {requireNewShare()}
+            return
+        }
         guard sharingReady else {stop();return}
         // A long call may drop now and then. Only drops in a row count.
         if now-lineUp>60 {rejoins=0}
@@ -776,6 +1014,7 @@ import AVFAudio
         ask=nil;desk.withdraw()
         let next=dial()
         next.resume(after:service)
+        (next as? PhoneSession)?.setUserMuted(hold.userMuted)
         service.close()
         session=next
         microphone.use(next.voice)
@@ -783,6 +1022,7 @@ import AVFAudio
         next.onConnected={ [weak self,weak next] in
             guard let self,let next else {throw CancellationError()}
             try self.check(id)
+            guard !self.hold.blocked,self.session===next else {throw CancellationError()}
             self.revision &+= 1;self.changed=self.now
             next.changeView(self.revision,after:self.now-0.001)
             next.arm()
@@ -835,6 +1075,7 @@ import AVFAudio
         phase = .live;status=""
         if brain == .skydive { typingDiagnostics = SoriTypingArchive.shared.start() }
         activity.connected()
+        publishMediaState()
         session.changeView(revision,after:boundary)
         session.arm()
         link?.mark("live")
@@ -856,7 +1097,7 @@ import AVFAudio
         mediaReady(id) && !recovery.paused
     }
     private func mediaReady(_ id:UUID)->Bool {
-        guard ticket==id,phase == .live,app.applicationState == .background,app.isProtectedDataAvailable,
+        guard ticket==id,phase == .live,callHold == .running,app.applicationState == .background,app.isProtectedDataAvailable,
               let capture,capture.latestFrame != nil,now-capture.lastAudioAt<2 else {return false}
         return true
     }
@@ -881,7 +1122,7 @@ import AVFAudio
             while !Task.isCancelled {
                 // Beside the inputs, never in front of them.
                 do {try await Task.sleep(for:.milliseconds(250))}catch{return}
-                guard let self,self.ticket==id,self.phase == .live,let driver=self.driver else {return}
+                guard let self,self.ticket==id,self.phase == .live,self.callHold == .running,let driver=self.driver else {return}
                 let previous=self.lastContext
                 let wasPaused=self.recovery.paused
                 let action=self.recovery.step(at:self.now,lastValid:previous)
@@ -904,9 +1145,9 @@ import AVFAudio
                     guard self.tunnel?.connected==true else {continue}
                     front=await driver.reopenContext()
                 }
-                guard self.ticket==id else {continue}
+                guard self.ticket==id,!Task.isCancelled,self.callHold == .running else {return}
                 await self.followFold(id,driver:driver)
-                guard self.ticket==id else {continue}
+                guard self.ticket==id,!Task.isCancelled,self.callHold == .running else {return}
                 if let front,front.valid {
                     let resumed=self.recovery.paused
                     if resumed {
@@ -923,7 +1164,7 @@ import AVFAudio
     /// Follow the lit screen, and drop what was meant for the other one.
     private func followFold(_ id:UUID,driver:FlightDriver) async {
         guard let known=capture?.pose,known.folds,let next=await driver.readPose(),
-              ticket==id,self.driver===driver,next != known else {return}
+              ticket==id,!Task.isCancelled,callHold == .running,self.driver===driver,next != known else {return}
         link?.fact("Screens",next.note)
         link?.mark("fold",note:"using \(next.id) turned \(next.turn)")
         let since=now
@@ -966,8 +1207,21 @@ import AVFAudio
         return false
     }
     private func tick(_ id:UUID){
-        if !app.isProtectedDataAvailable {stop();return}
-        if let capture {level=capture.level}
+        if !app.isProtectedDataAvailable {
+            if canPauseCall {locked()} else {stop();return}
+        }
+        if hold.blocked {
+            if hold.expired(at:SoriHold.time) {finish(nil,code:"pause-timeout");return}
+            if let began=resumeDialBegan,SoriHold.time-began>=30 {requireNewShare();return}
+            if observedDataLock && app.isProtectedDataAvailable {unlocked()}
+            if now-renewedAt>=60 {
+                renewedAt=now
+                if app.isProtectedDataAvailable {controls.publish(renewal:true)}
+                Task {_=await tunnel?.progress()}
+            }
+            return
+        }
+        if let capture {level=hold.quiet ? 0:capture.level}
         if phase != .live {
             if case .downloading = supportStep {return} // Its own limits apply.
             if now-launched >= (preparing ? 260 : 170) {finish(.setupTimeout,code:"timeout")}
@@ -979,7 +1233,7 @@ import AVFAudio
         // Dialled again while Mobile Dive was open, so it couldn't listen yet.
         if session?.voice.deliveredFrames==0 {session?.arm()}
         if app.applicationState == .active {inFront=now}
-        if now-max(lineUp,inFront)>8 && (frames==0 || session?.voice.deliveredFrames==0) {
+        if now-max(lineUp,inFront)>8 && (frames==0 || (hold.audioOverdue(at:SoriHold.time) && session?.voice.deliveredFrames==0)) {
             finish(.noMedia,code:"no-media");return
         }
         if now-lastAudit>3 {audit("live");lastAudit=now}
@@ -1084,6 +1338,7 @@ import AVFAudio
     /// Enter an entire Korean request under the same foreground lease. The
     /// generic hardware path never sees its pieces, even after an interruption.
     private func deliverKorean(_ raw:String,id:UUID) async throws -> Bool {
+        let epoch=holdEpoch
         let probe=typingDiagnostics?.request()
         func stop(_ reason:SoriInputIssue)->Bool {
             probe?.line.issue=reason
@@ -1103,7 +1358,7 @@ import AVFAudio
         if let last=lastKoreanLine,last.ticket==id,last.pid==frontPID,last.digest==digest,
            now-last.at<20 {return stop(.duplicate)}
         pending=true
-        defer { if ticket==id {pending=false} }
+        defer { if ticket==id,holdEpoch==epoch {pending=false} }
         let delay=tapped+0.2-now
         if delay>0 {try await Task.sleep(for:.seconds(delay))}
         let mayPaste = layoutID == TypingLayout.korean.id && TypingLayout.pasteAllowed
@@ -1148,7 +1403,7 @@ import AVFAudio
     }
 
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
-        guard ticket==id else {return false}
+        guard ticket==id,callHold == .running else {return false}
         if brain == .skydive,case .text(let raw)=command,KoreanLine.candidate(command) {
             return try await deliverKorean(raw,id:id)
         }
@@ -1160,7 +1415,8 @@ import AVFAudio
             return refuse("ready \(open()), busy \(pending), allowed \(FlightPolicy.supports(command)), controls \(driver != nil), picture \(capture?.latestFrame != nil), call \(session?.alive == true)")
         }
         pending=true
-        defer {if self.ticket==id {pending=false}}
+        let epoch=holdEpoch
+        defer {if self.ticket==id,holdEpoch==epoch {pending=false}}
         let origin=now,view=revision
         guard ScreenFrame.hasContrast(frame) else {return refuse("the screen is blank or hidden")}
         let requested:String?
@@ -1184,6 +1440,7 @@ import AVFAudio
         let result=await driver.issueTimed(command,app:requested,before:deadline)
         let sent=result.delivery
         try check(id)
+        guard holdEpoch==epoch,callHold == .running,session===service else {return false}
         guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
         switch command {
@@ -1203,6 +1460,7 @@ import AVFAudio
             try await Task.sleep(for:.milliseconds(15))
             try check(id)
         }
+        guard holdEpoch==epoch,callHold == .running,session===service else {return false}
         // Nothing moved: this screen was already the destination.
         let moved=capture.lastFrameAt>issued
         revision &+= 1;changed=issued
@@ -1210,9 +1468,16 @@ import AVFAudio
         return true
     }
     func stop(){follow=nil;tries=9;finish(nil,code:"stopped")}
-    private func finish(_ reason:FlightFault?,code:String){
+    private func finish(_ reason:FlightFault?,code:String,restartFromHold:Bool=false){
         guard phase != .idle && phase != .stopping else {return}
         let grace=app.beginBackgroundTask(withName:"Close local control")
+        let restarting=restartFromHold ? session as? PhoneSession : nil
+        let keepMute=hold.userMuted
+        holdTask?.cancel();holdTask=nil;resumeDialBegan=nil
+        microphone.setPrivacy(muted:true,held:true)
+        approvedRestart=nil
+        observedDataLock=false;replacementRequired=false
+        hold=SoriHold()
         endPickerTime()
         frontWatch?.cancel()
         frontWatch=nil
@@ -1286,6 +1551,10 @@ import AVFAudio
                 if phase == .stopping,app.applicationState == .active,tries<9 {
                     kept?.mark("again",note:problem?.label);kept?.close()
                     link=nil;level=0;pending=false;phase = .idle
+                    if let restarting,next == .start,sharingReady,brain == .skydive {
+                        approvedRestart=restarting
+                        hold.mute(keepMute)
+                    }
                     begin(test:next == .start ? false:next == .prepare ? true:test,prepare:next == .prepare || (next == .retry && install))
                     return
                 }
@@ -1311,6 +1580,19 @@ import AVFAudio
 
     static func press(_ target:CallDestination) async throws {
         let received=ProcessInfo.processInfo.systemUptime
+        switch target {
+        case .mute,.unmute,.pause,.resume:
+            guard live.phase == .live,UIApplication.shared.isProtectedDataAvailable else {return}
+            switch target {
+            case .mute: live.setMicrophoneMuted(true)
+            case .unmute: live.setMicrophoneMuted(false)
+            case .pause: live.pauseCall()
+            case .resume: if live.callHold == .manual {live.resumeCall()}
+            default: break
+            }
+            return
+        default: break
+        }
         // The system may show an old action. Never toggle the real call
         // in response to a stale button. Refresh it from the current state.
         guard target != .refresh, target == live.controls.state.action else {
@@ -1517,6 +1799,10 @@ final class MicRoute:@unchecked Sendable {
     private let lock=NSLock()
     private weak var input:(any VoiceInput)?
     private var speaking=false,muted=false
+    private var userMuted=false, held=false
+    func setPrivacy(muted:Bool,held:Bool) {
+        lock.withLock { self.userMuted=muted; self.held=held }
+    }
     /// Mean square levels: the room before the voice, and while it speaks.
     private var room=0.0,heard=0.0,count=0.0
     func use(_ next:any VoiceInput){lock.withLock{input=next}}
@@ -1538,10 +1824,11 @@ final class MicRoute:@unchecked Sendable {
             let samples=bytes.bindMemory(to:Int16.self)
             return samples.reduce(0.0){let x=Double($1)/32768;return $0+x*x}/Double(max(1,samples.count))
         }
-        let (target,silent)=lock.withLock { ()->((any VoiceInput)?,Bool) in
+        lock.withLock {
+            guard !held else { return }
             if speaking {heard+=power;count+=1} else {room=room==0 ? power:room*0.98+power*0.02}
-            return (input,muted)
+            // Synchronize handoff with the owner's mute and recipient changes.
+            input?.pushPCM((muted || userMuted) ? Data(count:data.count):data)
         }
-        target?.pushPCM(silent ? Data(count:data.count):data)
     }
 }

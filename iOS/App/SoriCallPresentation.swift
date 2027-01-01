@@ -50,22 +50,56 @@ struct SoriCallPresentation {
                 state = .sharing
                 title = t("화면 공유를 승인해 주세요", "Share your screen")
             case .live:
-                state = .connected
-                if model.ask != nil {
-                    state = .question
-                    icon = "hand.raised.fill"
-                    title = t("이 작업을 허용할까요?", "Allow this step?")
-                } else if model.rejoiningCall || model.controlsPaused {
-                    state = .recovering
+                state = .recovering
+                switch model.callHold {
+                case .manual:
+                    icon = "pause.fill"
+                    title = t("통화 일시 정지", "Call paused")
+                    body = t("화면·음성 전송과 기기 조작을 멈췄어요. iOS 공유 표시는 남을 수 있어요.",
+                             "Screen and audio transmission and phone controls are paused. iOS may still show sharing indicators.")
+                    if model.microphoneMuted {
+                        body += t("\n재개 후에도 마이크는 음소거 상태예요.", "\nThe microphone will stay muted when you resume.")
+                    }
+                case .locked:
+                    icon = "lock.fill"
+                    title = t("잠금으로 일시 정지", "Paused while locked")
+                    body = t("잠금을 풀면 화면 공유 상태를 확인하고 통화 복구를 시도해요.",
+                             "SoriDive will check sharing and try to resume when you unlock your iPhone.")
+                case .recovering:
                     icon = "arrow.triangle.2.circlepath"
-                    title = model.rejoiningCall ? t("통화를 다시 연결하고 있어요", "Reconnecting the call")
-                        : t("기기 제어를 다시 연결하고 있어요", "Reconnecting controls")
-                    body = t("제어가 멈춰도 화면과 음성 공유는 계속될 수 있어요.", "Screen and microphone sharing can continue while controls are paused.")
-                } else {
-                    // Returning to the app pauses remote input. Never claim the
-                    // service is listening merely because a call is connected.
-                    title = t("통화가 연결됐어요", "Call connected")
-                    body = t("다른 앱에서 말씀하세요.\n여기서는 글로 답할 수 있어요.", "Switch to another app to speak. You can reply here by text.")
+                    title = t("통화를 복구하고 있어요", "Restoring the call")
+                    body = t("사용할 앱으로 돌아가면 새 화면을 확인하고 통화 복구를 시도해요.",
+                             "Return to the app you want to use. SoriDive will check the new screen and try to resume.")
+                case .needsSharing:
+                    icon = "rectangle.on.rectangle"
+                    title = t("화면 공유가 필요해요", "Screen sharing required")
+                    body = t("계속하려면 iOS에서 마이크와 전체 화면 공유를 다시 승인해 주세요.",
+                             "To continue, allow the microphone and share your entire screen again in iOS.")
+                case .running:
+                    state = .connected
+                    if model.ask != nil {
+                        state = .question
+                        icon = "hand.raised.fill"
+                        title = t("이 작업을 허용할까요?", "Allow this step?")
+                    } else if model.rejoiningCall || model.controlsPaused {
+                        state = .recovering
+                        icon = "arrow.triangle.2.circlepath"
+                        title = model.rejoiningCall ? t("통화를 다시 연결하고 있어요", "Reconnecting the call")
+                            : t("기기 제어를 다시 연결하고 있어요", "Reconnecting controls")
+                        body = model.microphoneMuted
+                            ? t("음소거 중에도 화면 공유는 계속될 수 있어요.", "Screen sharing may continue while the microphone is muted.")
+                            : t("제어가 멈춰도 화면과 음성 공유는 계속될 수 있어요.", "Screen and microphone sharing can continue while controls are paused.")
+                    } else if model.microphoneMuted {
+                        icon = "mic.slash.fill"
+                        title = t("마이크 음소거", "Microphone muted")
+                        body = t("내 목소리는 전달되지 않아요. 다른 앱에서는 화면 공유와 기기 조작이 계속돼요.",
+                                 "Your voice is muted. Screen sharing and phone control continue in other apps.")
+                    } else {
+                        // Returning to the app pauses remote input. Never claim the
+                        // service is listening merely because a call is connected.
+                        title = t("통화가 연결됐어요", "Call connected")
+                        body = t("다른 앱에서 말씀하세요.\n여기서는 글로 답할 수 있어요.", "Switch to another app to speak. You can reply here by text.")
+                    }
                 }
             case .stopping:
                 state = .ending

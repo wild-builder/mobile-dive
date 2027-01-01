@@ -90,6 +90,12 @@ def check(archive):
                 assert strings["Copy summary"] == "진단 요약 복사"
                 assert strings["Share summary"] == "진단 요약 공유"
                 assert b"sori-typing-v1.json" in binary and b"settings.typingDiagnostics" in binary
+            if int(build) >= 82 and not suffix:
+                assert b"sori.callPauseMinutes.v1" in binary
+                assert strings["Pause call"] == "통화 일시 정지"
+                assert strings["Resume call"] == "통화 재개"
+                assert strings["Mute microphone"] == "마이크 음소거"
+                assert strings["Unmute microphone"] == "마이크 음소거 해제"
     print(f"PASS SoriDive {version} ({build}) · app, controls, local route, Korean copy and icons")
     print("Resource checks only. Signature and provisioning checks are separate.")
 
