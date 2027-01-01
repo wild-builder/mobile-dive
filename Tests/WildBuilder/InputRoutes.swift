@@ -6,9 +6,10 @@ enum FlightPolicy {
     static func steps(for input: Gesture) -> [Gesture]? { nil }
 }
 struct TypingLayout {
-    let id: String
-    static let korean = Self(id: "ko-2set")
-    static var current = Self(id: "en-t-k0-osx")
+    // The live US layout mappings are covered in KoreanSessionChecks.
+    let handlesHangul: Bool
+    static let korean = Self(handlesHangul: true)
+    static var current = Self(handlesHangul: false)
 }
 
 @main struct InputRoutes {
@@ -17,6 +18,7 @@ struct TypingLayout {
         precondition(full.utf8.count == 4096)
         precondition(!KoreanLine.candidate(.text(full)))
         TypingLayout.current = .korean
+        precondition(KoreanLine.candidate(.text(full)))
         precondition(KoreanLine.steps(.text(full), literal: true) == [.text(full)])
         precondition(KoreanLine.steps(.text(full), literal: false) == nil)
         precondition(!KoreanLine.candidate(.open("카카오톡")))

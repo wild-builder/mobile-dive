@@ -990,9 +990,9 @@ import AVFAudio
 
     /// Only a missing identity can be read again. A different PID, a
     /// different session or a hidden screen must stop the request immediately.
-    private func koreanFront(_ driver:FlightDriver,id:UUID,view:UInt64,frontPID:Int32) async throws ->Bool {
+    private func koreanFront(_ driver:FlightDriver,id:UUID,view:UInt64,frontPID:Int32,layoutID:String) async throws ->Bool {
         func unchanged()->Bool {
-            guard TypingLayout.current.id == TypingLayout.korean.id,ready(id),revision==view,pid==frontPID,self.driver===driver,
+            guard TypingLayout.current.id == layoutID,ready(id),revision==view,pid==frontPID,self.driver===driver,
                   let image=capture?.latestFrame else {return false}
             return ScreenFrame.hasContrast(image)
         }
@@ -1011,24 +1011,31 @@ import AVFAudio
 
     /// The session owns the whole sequence. Model gestures cannot interleave.
     /// Never send Return or fall back to a second method on an ambiguous tap.
-    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32) async throws ->FlightDriver.Delivery {
+    private func typeKorean(_ keys:KoreanKeys,id:UUID,view:UInt64,frontPID:Int32,layoutID:String) async throws ->FlightDriver.Delivery {
         guard let driver,let capture,let service=session else {return .changed}
         let stopAt=now+min(300,10+Double(keys.keys.count)*0.65)
         // Idle screen capture does not repeat a stable keyboard frame.
         // Keep the focus delay measured from the receipt, but admit a frame
         // captured after the tap began and before its receipt arrived.
         var after=tapBegan
+        var pace=KoreanPace()
+        // Never reuse detection across captures, layouts or input requests.
+        var cached:(frame:CGImage,digits:Bool,grid:KoreanGrid?)?
         func current()->Bool {
-            TypingLayout.current.id == TypingLayout.korean.id && ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
+            TypingLayout.current.id == layoutID && ready(id) && revision==view && pid==frontPID && service.alive && session===service &&
                 self.driver===driver && self.capture===capture && now<stopAt
         }
         func read(_ digits:Bool)->KoreanGrid? {
             // A freshly focused field or a previous key can replace the keyboard.
             guard current(),capture.lastFrameAt>after,let frame=capture.latestFrame else {return nil}
-            return KoreanGrid.detect(frame,allowDigits:digits)
+            if let cached,cached.frame === frame,cached.digits==digits {return cached.grid}
+            let detected=KoreanGrid.detect(frame,allowDigits:digits)
+            cached=(frame,digits,detected)
+            return detected
         }
-        func tap(_ point:CGPoint,_ grid:KoreanGrid) async throws ->KoreanTyping.Tap {
-            guard current(),try await koreanFront(driver,id:id,view:view,frontPID:frontPID),current() else {return .changed}
+        func tap(_ point:CGPoint,_ grid:KoreanGrid,_ key:KoreanPace.Key) async throws ->KoreanTyping.Tap {
+            let readyAt=now
+            guard current(),try await koreanFront(driver,id:id,view:view,frontPID:frontPID,layoutID:layoutID),current() else {return .changed}
             // Revalidate after the async foreground lookup, including Shift,
             // language and both symbol layers. A stale coordinate is unsafe.
             guard let visible=read(grid.digits),
@@ -1047,7 +1054,8 @@ import AVFAudio
             // Long entries are active work. The normal cancellation, app
             // change and lack-of-media protections still apply on every tap.
             askedAt=now
-            try await Task.sleep(for:.milliseconds(85))
+            let delay=pace.delayMS(key,ready:readyAt,dispatched:after,acknowledged:now)
+            try await Task.sleep(for:.milliseconds(delay))
             return .sent
         }
         switch try await KoreanTyping(active:current,read:read,tap:tap).enter(keys) {
@@ -1080,6 +1088,9 @@ import AVFAudio
         }
         guard ready(id),!pending,pid>0,let driver,let capture,let service=session,service.alive,
               let image=capture.latestFrame,ScreenFrame.hasContrast(image) else {return stop(.destination)}
+        let layout=TypingLayout.current
+        guard layout.handlesHangul else {return stop(.wrongLayout)}
+        let layoutID=layout.id
         let view=revision, frontPID=pid, started=now, digest=line.text.hashValue
         if let last=lastKoreanLine,last.ticket==id,last.pid==frontPID,last.digest==digest,
            now-last.at<20 {return stop(.duplicate)}
@@ -1087,12 +1098,13 @@ import AVFAudio
         defer { if ticket==id {pending=false} }
         let delay=tapped+0.2-now
         if delay>0 {try await Task.sleep(for:.seconds(delay))}
-        let bundle = line.pasteCandidate && TypingLayout.pasteAllowed ? await driver.bundle(of:frontPID) : nil
-        let paste=line.canPaste(in:bundle,allowed:TypingLayout.pasteAllowed)
+        let mayPaste = layoutID == TypingLayout.korean.id && TypingLayout.pasteAllowed
+        let bundle = line.pasteCandidate && mayPaste ? await driver.bundle(of:frontPID) : nil
+        let paste=line.canPaste(in:bundle,allowed:mayPaste && TypingLayout.pasteAllowed)
         if !paste && line.keys == nil {
             return stop(line.text.count>KoreanLine.keyboardLimit ? .length : .characters)
         }
-        guard now-started<4,try await koreanFront(driver,id:id,view:view,frontPID:frontPID),
+        guard now-started<4,try await koreanFront(driver,id:id,view:view,frontPID:frontPID,layoutID:layoutID),
               now-started<4,session===service,service.alive,self.capture===capture else {return stop(.destination)}
         SoriInputIssue.last=nil
         var dispatched=false
@@ -1111,7 +1123,7 @@ import AVFAudio
             outcome=await driver.paste(line,in:bundle,before:min(started+4,now+0.65))
         } else if let keys=line.keys {
             dispatched=true
-            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID)
+            outcome=try await typeKorean(keys,id:id,view:view,frontPID:frontPID,layoutID:layoutID)
         } else {return stop(.characters)}
         dispatched = outcome != .changed
         try check(id)

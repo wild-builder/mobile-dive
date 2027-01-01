@@ -129,10 +129,47 @@ extension SessionChecks {
         let short=session()
         let shortSent=try await request(short,"가")
         precondition(shortSent && short.driver!.attempts==2 && short.driver!.pasted.isEmpty)
-        for id in [TypingLayout.defaultID, TypingLayout.screen.id] {
+        // A retained US International selection used to reject the entire
+        // request. Skydive then tried each key as an ordinary click.
+        for id in [TypingLayout.defaultID,"en-t-k0-osx-extended","en-t-k0-osx-extended-var"] {
+            select(id,paste:true)
+            let app=session(),driver=app.driver!
+            driver.appName="Notes"
+            precondition(TypingLayout.current.id == id && !TypingLayout.pasteAllowed)
+            precondition(KoreanLine.steps(.text(long),literal:true)==[.text(long)])
+            precondition(KoreanLine.steps(.text("hello"),literal:true)==[.text("hello")])
+            precondition(KoreanLine.steps(.text("한글"),literal:false)==nil)
+            func send(_ name:String,_ cmd:[String:Any]) async throws {
+                try await app.message(["type":"computer.commands","updates":[
+                    ["op":"ready","command_id":name,"command":cmd]
+                ]])
+                precondition(app.receipts[name]?["status"] as? String == "succeeded",name)
+            }
+            try await send("open",["type":"computer.text","text":"[[skydive:open:Notes]]"])
+            app.present()
+            try await send("focus",click)
+            app.present()
+            let written=try await request(app,"한글")
+            precondition(written && app.counters["korean-line"] == 1)
+            precondition(driver.attempts==8 && driver.pasted.isEmpty && driver.lookedUp==0)
+            precondition(!driver.strokes.contains(.enter) && TypingLayout.current.id==id)
+            let off=session()
+            off.driver!.bundleID="com.iwilab.KakaoTalk"
+            off.driver!.result = .uncertain
+            let attempted=try await request(off,long)
+            precondition(!attempted && off.driver!.attempts==1 && off.driver!.pasted.isEmpty && off.driver!.lookedUp==0)
+        }
+        // A settings change must stop even when both old and new choices
+        // support Hangul. It cannot upgrade a pending request into a paste.
+        select("en-t-k0-osx-extended-var")
+        let changed=session()
+        changed.driver!.afterTap={select(TypingLayout.korean.id,paste:true)}
+        let stopped=try await request(changed,long)
+        precondition(!stopped && changed.driver!.attempts==1 && changed.driver!.pasted.isEmpty)
+        for id in ["tr-t-k0-osx-qwerty-var",TypingLayout.screen.id] {
             select(id,paste:true)
             precondition(!TypingLayout.pasteAllowed && KoreanLine.steps(.text(long),literal:true)==nil)
         }
-        print("Korean session passed: composition, opt-in, 200 characters, foreground, uncertain taps, no queued Return or replay")
+        print("Korean session passed: US variants, focus, composition, opt-in, layout change, 200 characters, foreground, uncertain taps, no queued Return or replay")
     }
 }

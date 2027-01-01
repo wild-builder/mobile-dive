@@ -31,10 +31,14 @@ struct SearchBar: UIViewRepresentable {
 @main struct SearchApp: App {
     var body: some Scene {
         WindowGroup {
-            VStack {
-                SearchBar().frame(height: 50)
-                Spacer()
-            }.padding()
+            if CommandLine.arguments.contains("-draft") {
+                Editor().ignoresSafeArea(.keyboard)
+            } else {
+                VStack {
+                    SearchBar().frame(height: 50)
+                    Spacer()
+                }.padding()
+            }
         }
     }
 }
