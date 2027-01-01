@@ -164,6 +164,73 @@ import XCTest
         XCTAssertTrue(button(app, "flight.keyboard").label.contains("On-screen keyboard"))
     }
 
+    func testTypingDiagnostics() {
+        let app = open("--test-paired", "--test-signed-in", "--test-typing",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        button(app, "flight.settings").tap()
+        button(app, "settings.typingDiagnostics").tap()
+        visible(app, "typing.speed")
+        XCTAssertTrue(app.staticTexts["typing.speed"].firstMatch.label.contains("7.92"))
+        capture(app, "typing-diagnostics")
+        _ = button(app, "typing.share")
+        button(app, "typing.copy").tap()
+        XCTAssertTrue(app.buttons["typing.copy"].firstMatch.label.contains("복사됨"))
+        let request = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "화면 자판")).firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 5))
+        if !request.isHittable { app.swipeUp() }
+        request.tap()
+        app.swipeUp()
+        for title in ["감속 후 최고 속도 복귀", "최고 속도 최장 연속 타수"] {
+            let metric = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(metric.waitForExistence(timeout: 4), title)
+        }
+        capture(app, "typing-details")
+        app.terminate()
+
+        let again = open("--test-paired", "--test-signed-in", "--test-keep-settings",
+                         "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        defer { again.terminate() }
+        button(again, "flight.settings").tap()
+        button(again, "settings.typingDiagnostics").tap()
+        visible(again, "typing.speed")
+        button(again, "typing.clear").tap()
+        let remove = again.sheets.buttons["진단 기록 삭제"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        visible(again, "typing.empty")
+        XCTAssertFalse(again.buttons["typing.copy"].exists)
+        let save = again.switches["typing.save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(save.value as? String, "0")
+    }
+
+    func testTypingStorage() {
+        let app = open("--test-paired", "--test-signed-in", "--test-typing",
+                       "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
+        button(app, "flight.settings").tap()
+        button(app, "settings.typingDiagnostics").tap()
+        let save = app.switches["typing.save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 6))
+        if !save.isHittable { app.swipeUp() }
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let confirm = app.sheets.buttons["끄고 삭제"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        visible(app, "typing.empty")
+        XCTAssertEqual(save.value as? String, "0")
+        XCTAssertFalse(app.buttons["typing.share"].exists)
+        app.terminate()
+
+        let again = open("--test-paired", "--test-signed-in", "--test-keep-settings")
+        defer { again.terminate() }
+        button(again, "flight.settings").tap()
+        button(again, "settings.typingDiagnostics").tap()
+        visible(again, "typing.empty")
+        XCTAssertEqual(again.switches["typing.save"].firstMatch.value as? String, "0")
+        XCTAssertFalse(again.buttons["typing.copy"].exists)
+    }
+
     func testKoreanKeyboardPreferences() {
         let app = open("--test-paired", "--test-signed-in", "--test-explicit-us",
                        "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR")
@@ -318,7 +385,7 @@ import XCTest
         button(app, "flight.settings").tap()
         button(app, "settings.privacy").tap()
         visible(app, "소리다이브 개인정보 처리방침")
-        visible(app, "Wild Builder · 2026년 12월 29일")
+        visible(app, "Wild Builder · 2027년 1월 1일")
         capture(app, "sharing-policy")
         button(app, "privacy.revoke").tap()
         XCTAssertFalse(app.buttons["privacy.revoke"].exists)

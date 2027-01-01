@@ -8108,6 +8108,325 @@
         }
       }
     },
+    "A slowdown counts a switch to 85 ms due to a delay. Mandatory waits are counted separately.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지연으로 대기가 85ms로 늘어난 횟수만 감속으로 셉니다. 자판 전환 등 필수 대기는 별도입니다."
+          }
+        }
+      }
+    },
+    "After a Skydive call, this page shows how fast the Korean keyboard responded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skydive 통화를 마치면 여기에 한글 자판 입력 속도와 감속 원인이 표시됩니다."
+          }
+        }
+      }
+    },
+    "Average and longest response": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "평균·최장 터치 응답"
+          }
+        }
+      }
+    },
+    "Copy summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 요약 복사"
+          }
+        }
+      }
+    },
+    "Could not access the saved summary. Unlock this iPhone and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장된 진단 기록에 접근하지 못했습니다. iPhone 잠금을 풀고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Delete summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 기록 삭제"
+          }
+        }
+      }
+    },
+    "Delete the saved summary?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장된 진단 기록을 삭제할까요?"
+          }
+        }
+      }
+    },
+    "Extra wait after each tap": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터치 응답 후 추가 대기"
+          }
+        }
+      }
+    },
+    "Fastest stage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최고 속도 비율"
+          }
+        }
+      }
+    },
+    "Foreground and keyboard checks": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전면 앱·자판 확인 지연"
+          }
+        }
+      }
+    },
+    "Input requests": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "입력 요청별 기록"
+          }
+        }
+      }
+    },
+    "Keyboard transitions and final keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자판 전환과 마지막 키 등"
+          }
+        }
+      }
+    },
+    "Korean typing diagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한글 입력 진단"
+          }
+        }
+      }
+    },
+    "Last Skydive call": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 Skydive 통화"
+          }
+        }
+      }
+    },
+    "Next key preparation": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 키 준비 지연"
+          }
+        }
+      }
+    },
+    "No Korean input request reached the typing service during this call.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번 통화에서 한글 입력 기능으로 전달된 요청이 없습니다."
+          }
+        }
+      }
+    },
+    "Only the last Skydive call is kept on this iPhone, up to 12 requests. No typed text, voice, screen or app names are stored.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 iPhone에 마지막 Skydive 통화의 최근 요청 12건만 보관합니다. 입력 문장, 음성, 화면, 대상 앱 이름은 기록하지 않습니다."
+          }
+        }
+      }
+    },
+    "Paste the summary into a chat for analysis. Copy replaces the clipboard on this iPhone. Nothing is sent automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분석을 요청할 때 복사한 요약을 채팅에 붙여넣으세요. 복사하면 이 iPhone의 클립보드가 바뀝니다. 자동 전송은 없습니다."
+          }
+        }
+      }
+    },
+    "Reasons for the 85 ms wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "85ms 대기 원인"
+          }
+        }
+      }
+    },
+    "Save the last call": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 통화 기록 저장"
+          }
+        }
+      }
+    },
+    "Share summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 요약 공유"
+          }
+        }
+      }
+    },
+    "Longest run at fastest stage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최고 속도 최장 연속 타수"
+          }
+        }
+      }
+    },
+    "Returns to fastest stage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "감속 후 최고 속도 복귀"
+          }
+        }
+      }
+    },
+    "Slowdowns": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지연으로 인한 감속"
+          }
+        }
+      }
+    },
+    "Speed covers completed keyboard requests from first tap to last receipt. It excludes pastes and interrupted requests. Receipts do not confirm the text on screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "첫 터치부터 마지막 응답까지 측정합니다. 붙여넣기와 중단된 요청은 속도 계산에서 제외합니다. 터치 응답만으로 화면에 입력된 글자의 정확도는 알 수 없습니다."
+          }
+        }
+      }
+    },
+    "Storage is off. Future calls will not be recorded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장이 꺼져 있습니다. 다음 통화부터도 진단 기록이 남지 않습니다."
+          }
+        }
+      }
+    },
+    "Touch response": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터치 응답 지연"
+          }
+        }
+      }
+    },
+    "Turn off and delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄고 삭제"
+          }
+        }
+      }
+    },
+    "Turn off diagnostics and delete the summary?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 기록 저장을 끄고 이전 기록을 삭제할까요?"
+          }
+        }
+      }
+    },
     "Korean · Standard 2-set": {
       "extractionState": "manual",
       "localizations": {
